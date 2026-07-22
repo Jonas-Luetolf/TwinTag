@@ -128,6 +128,23 @@ class MainWindow(QMainWindow):
 
         layout.addLayout(button_row)
 
+        # Zweite Zeile: Tags vom vorherigen Bild übernehmen (nur aktiv,
+        # wenn es ein vorheriges Bild gibt).
+        button_row_2 = QHBoxLayout()
+        button_row_2.setSpacing(10)
+
+        self.copy_prev_button = QPushButton(
+            "Tags von vorherigem Bild \u00fcbernehmen & Speichern"
+        )
+        self.copy_prev_button.setToolTip(
+            "\u00dcbernimmt die Tag-Werte des vorherigen Bildes 1:1, "
+            "speichert direkt und wechselt zum n\u00e4chsten Bild."
+        )
+        self.copy_prev_button.clicked.connect(self.copy_tags_from_previous_and_next)
+        button_row_2.addWidget(self.copy_prev_button)
+
+        layout.addLayout(button_row_2)
+
         self.finish_button = QPushButton("Bearbeitung abschlie\u00dfen")
         self.finish_button.clicked.connect(self.finish_editing)
         layout.addWidget(self.finish_button)
@@ -304,6 +321,7 @@ class MainWindow(QMainWindow):
             f"Bild {self.current_index + 1} / {len(self.pairs)}"
         )
         self.prev_button.setEnabled(self.current_index > 0)
+        self.copy_prev_button.setEnabled(self.current_index > 0)
 
     def save_and_next(self) -> None:
         """
@@ -383,14 +401,67 @@ class MainWindow(QMainWindow):
             self.viewer.set_tag_value_suggestions(tag_def.name, sorted(values))
 
     def mark_delete_current(self) -> None:
-        """DELETE: Bild zum Löschen markieren (togglebar)."""
+        """
+        DELETE / Button "Zum Löschen markieren": markiert das aktuelle
+        Bild zum Löschen (bzw. hebt die Markierung wieder auf) und
+        wechselt danach direkt zum nächsten Bild - genau wie beim
+        Speichern der Tags über "Speichern & Weiter". Am letzten Bild
+        wird stattdessen gefragt, ob die Bearbeitung abgeschlossen
+        werden soll.
+        """
         if not self.pairs:
             return
         pair = self.pairs[self.current_index]
         self._undo_stack.append((self.current_index, pair.snapshot()))
         pair.marked_delete = not pair.marked_delete
         pair.edited = True
+
+        message = (
+            "Zum Löschen markiert." if pair.marked_delete else "Löschmarkierung entfernt."
+        )
+
+        if self.current_index >= len(self.pairs) - 1:
+            self._show_current()
+            self.statusBar().showMessage(message, 1500)
+            self._ask_finish_at_end()
+            return
+        self.current_index += 1
         self._show_current()
+        self.statusBar().showMessage(message, 1500)
+
+    def copy_tags_from_previous_and_next(self) -> None:
+        """
+        Button "Tags von vorherigem Bild übernehmen & Speichern":
+        übernimmt die Tag-Werte des VORHERIGEN Bildes 1:1 in das aktuell
+        angezeigte Bild, speichert das (mit Undo-Eintrag) und wechselt
+        danach zum nächsten Bild - genau wie bei "Speichern & Weiter".
+        Ohne vorheriges Bild (erstes Bild) passiert nichts.
+        """
+        if not self.pairs or self.current_index <= 0:
+            return
+
+        previous_pair = self.pairs[self.current_index - 1]
+        pair = self.pairs[self.current_index]
+
+        self._undo_stack.append((self.current_index, pair.snapshot()))
+        pair.tag_values = dict(previous_pair.tag_values)
+        pair.edited = True
+
+        self._refresh_all_tag_suggestions()
+
+        if self.current_index >= len(self.pairs) - 1:
+            # Wir navigieren nicht weg (letztes Bild) - der Viewer zeigt
+            # sonst noch die alten (leeren) Formularfelder an. Würde
+            # finish_editing() jetzt starten, würde es diese veralteten
+            # Feldwerte auslesen und die gerade kopierten Tags wieder
+            # überschreiben. Deshalb hier explizit den Viewer aktualisieren.
+            self._show_current()
+            self.statusBar().showMessage("Tags übernommen und gespeichert.", 1500)
+            self._ask_finish_at_end()
+            return
+        self.current_index += 1
+        self._show_current()
+        self.statusBar().showMessage("Tags übernommen und gespeichert.", 1500)
 
     def undo(self) -> None:
         """CTRL+Z: letzte Aktion rückgängig machen."""
