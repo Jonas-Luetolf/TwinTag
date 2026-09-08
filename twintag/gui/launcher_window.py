@@ -6,7 +6,12 @@ Kommandozeilenargumente erscheint. Es fragt, was man tun möchte, und
 öffnet für jede Aktion ein eigenes Fenster:
 
 - "Datenbank auswählen": öffnet/erstellt eine SQLite-Datenbankdatei
-  (über einen Datei-Dialog).
+  (über einen Datei-Dialog), ohne Tags zu definieren.
+- "Neue Datenbank erstellen...": öffnet einen Dialog zum Anlegen einer
+  neuen (oder Ergänzen einer bestehenden) Datenbank inkl. Tag-Definition
+  (Pflicht/Optional) - das grafische Äquivalent zum separaten
+  twintag-setup-Kommandozeilenskript. Wird nach dem Erstellen
+  automatisch als aktive Datenbank übernommen.
 - "Ordner importieren": öffnet einen Ordner-Auswahl-Dialog und startet
   danach die gewohnte Bearbeitung (siehe gui.edit_window.EditWindow) für
   diesen Ordner mit der aktuell ausgewählten Datenbank.
@@ -19,11 +24,9 @@ oder parallel importiert werden, ohne TwinTag neu zu starten).
 Erweiterbarkeit: Dieses Fenster ist bewusst als Hub mit mehreren
 Karten/Aktionen aufgebaut, damit sich hier später leicht weitere
 Funktionen ergänzen lassen, ohne den Ablauf umzubauen, zum Beispiel:
-- "Neue Datenbank anlegen" (Tags direkt hier definieren, statt über das
-  separate twintag-setup-Kommandozeilenskript)
 - "Fotos durchsuchen/anzeigen" (Suche/Statistik über bereits erfasste
   Fotos, siehe Database.get_all_photos())
-Diese Funktionen sind aktuell NICHT implementiert, nur die Struktur ist
+Diese Funktion ist aktuell NICHT implementiert, nur die Struktur ist
 darauf vorbereitet (siehe Kommentare in _build_ui).
 """
 
@@ -46,6 +49,7 @@ from PySide6.QtWidgets import (
 )
 
 from twintag.database.database import Database
+from twintag.gui.create_db_dialog import CreateDatabaseDialog
 from twintag.gui.edit_window import EditWindow
 
 
@@ -110,9 +114,14 @@ class MainWindow(QMainWindow):
         self.select_db_button.clicked.connect(self.select_database)
         db_card_layout.addWidget(self.select_db_button)
 
-        # Platz für spätere Erweiterung, z.B. ein zweiter Button
-        # "Neue Datenbank anlegen" (Tags direkt in der GUI definieren,
-        # statt über twintag-setup) könnte hier ergänzt werden.
+        self.create_db_button = QPushButton("Neue Datenbank erstellen...")
+        self.create_db_button.setToolTip(
+            "Öffnet einen Dialog zum Anlegen einer neuen Datenbank inkl. "
+            "Tag-Definition (Pflicht/Optional) - wird danach automatisch "
+            "als aktive Datenbank übernommen."
+        )
+        self.create_db_button.clicked.connect(self.create_database)
+        db_card_layout.addWidget(self.create_db_button)
 
         layout.addWidget(db_card)
 
@@ -157,7 +166,8 @@ class MainWindow(QMainWindow):
         bewusst verwendet, da er sowohl das Anklicken einer bestehenden
         Datei als auch die Eingabe eines neuen Dateinamens erlaubt -
         beides wird hier unterstützt (Database() legt die Datei bei
-        Bedarf automatisch an).
+        Bedarf automatisch an, allerdings OHNE Tags - für eine neue
+        Datenbank mit Tag-Definition siehe "Neue Datenbank erstellen...").
         """
         path_str, _filter = QFileDialog.getSaveFileName(
             self,
@@ -180,9 +190,26 @@ class MainWindow(QMainWindow):
             )
             return
 
+        self._apply_new_database(new_db, new_db_path)
+
+    def create_database(self) -> None:
+        """
+        Öffnet den Dialog zum Erstellen einer neuen Datenbank inkl.
+        Tag-Definition (GUI-Äquivalent zu twintag-setup). Bei Erfolg
+        wird die neu erstellte Datenbank automatisch als aktive
+        Datenbank übernommen.
+        """
+        dialog = CreateDatabaseDialog(self)
+        if dialog.exec() != CreateDatabaseDialog.Accepted:
+            return
+        if dialog.created_db is not None and dialog.created_db_path is not None:
+            self._apply_new_database(dialog.created_db, dialog.created_db_path)
+
+    def _apply_new_database(self, new_db: Database, new_db_path: Path) -> None:
+        """Übernimmt eine (neu geöffnete/erstellte) Datenbank als aktive Datenbank."""
         # Alte Verbindung (falls vorhanden) sauber schließen, bevor die
         # neue übernommen wird.
-        if self.db is not None:
+        if self.db is not None and self.db is not new_db:
             self.db.close()
 
         self.db = new_db

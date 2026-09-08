@@ -106,7 +106,9 @@ Reihenfolge im späteren Dateinamen sowie in der Eingabemaske.
 
 Wird `twintag-setup` nicht ausgeführt (keine Tags definiert), funktioniert die
 Anwendung trotzdem - Dateien werden dann nur nach Datum und laufender
-Nummer benannt.
+Nummer benannt. Alternativ zum Kommandozeilenskript kann eine Datenbank
+mit Tags auch direkt im Startfenster über "Neue Datenbank erstellen..."
+angelegt werden (siehe Abschnitt "TwinTag starten" unten).
 
 ## Früh abschließen (nur bereits bearbeitete Bilder)
 
@@ -222,13 +224,22 @@ zur Verfügung. Der normale Weg ist der Aufruf **ohne** Argumente - dann
 twintag
 ```
 
-Das Startfenster (Hub) bietet zwei Aktionen:
+Das Startfenster (Hub) bietet drei Aktionen:
 
 1. **"Datenbank auswählen"** öffnet einen Datei-Dialog zur Auswahl einer
    bestehenden `.db`-Datei oder zur Eingabe eines neuen Dateinamens
    (wird beim Auswählen automatisch angelegt, falls sie noch nicht
-   existiert).
-2. **"Ordner importieren..."** (erst aktiv, sobald eine Datenbank
+   existiert - allerdings ohne Tags, siehe nächster Punkt).
+2. **"Neue Datenbank erstellen..."** öffnet einen Dialog, in dem sowohl
+   der Datenbankpfad als auch beliebig viele Tags (Name + Pflicht/
+   Optional) angegeben werden können - das grafische Äquivalent zum
+   `twintag-setup`-Kommandozeilenskript (siehe Abschnitt "Tags" oben).
+   Tags können über "+ Tag hinzufügen" ergänzt und über das "X" neben
+   einer Zeile wieder entfernt werden, bevor auf "Erstellen" geklickt
+   wird. Die neu erstellte (oder ergänzte) Datenbank wird danach
+   automatisch als aktive Datenbank übernommen - eine separate Auswahl
+   ist nicht mehr nötig.
+3. **"Ordner importieren..."** (erst aktiv, sobald eine Datenbank
    gewählt wurde) öffnet einen Ordner-Dialog und startet danach die
    gewohnte Bearbeitung (siehe Ablauf unten) in einem eigenen Fenster.
    Das Startfenster bleibt dabei offen - es können so nacheinander
@@ -306,7 +317,8 @@ python -m twintag.main --db ~/fotos.db --folder /Fotos/Import
 twintag/
 ├── main.py                        # Einstiegspunkt (twintag) - Startfenster oder Direktmodus
 ├── gui/
-│   ├── launcher_window.py         # Startfenster/Hub: Datenbank wählen, Ordner importieren
+│   ├── launcher_window.py         # Startfenster/Hub: Datenbank wählen/erstellen, Ordner importieren
+│   ├── create_db_dialog.py        # Dialog: neue Datenbank + Tags anlegen (GUI-Äquivalent zu twintag-setup)
 │   ├── edit_window.py             # Bearbeitungsfenster für einen Ordner (Workflow-Steuerung)
 │   ├── image_viewer.py            # Bildanzeige + dynamische Tag-Felder
 │   ├── dialogs.py                 # Übersicht, Zusammenfassung, Tag-Dateinamen-Dialog
@@ -326,12 +338,11 @@ twintag/
 ```
 
 Das Startfenster (`launcher_window.MainWindow`) ist bewusst als
-erweiterbarer Hub aufgebaut: weitere Aktionen (z.B. eine grafische
-Tag-Definition anstelle von `twintag-setup`, oder eine Such-/
+erweiterbarer Hub aufgebaut: weitere Aktionen (z.B. eine Such-/
 Statistikansicht über bereits erfasste Fotos) lassen sich hier später
 als weitere Karten/Buttons ergänzen, ohne den bestehenden Ablauf
-umzubauen. Aktuell sind nur "Datenbank auswählen" und "Ordner
-importieren" umgesetzt.
+umzubauen. Aktuell sind "Datenbank auswählen", "Neue Datenbank
+erstellen..." und "Ordner importieren" umgesetzt.
 
 ## Datenbankschema
 
