@@ -14,6 +14,10 @@ Foto-Kategorien einsetzen (Vogelbeobachtung, Autos, Flugzeuge, ...).
 
 ## Funktionsumfang
 
+- **Startfenster** beim Programmstart: Datenbank per Datei-Dialog
+  auswählen (oder neu anlegen) und Ordner per Ordner-Dialog importieren
+  - kein Zusammenbasteln von Kommandozeilenaufrufen nötig. Bleibt offen,
+  sodass mehrere Ordner nacheinander importiert werden können.
 - Import eines Ordners (optional inkl. Unterordner) mit automatischer
   Zuordnung von JPG- und RAW-Dateien über den identischen Dateinamen.
 - Anzeige der JPGs mit Aufnahmezeit (aus EXIF, sonst Dateisystem-Fallback).
@@ -208,30 +212,51 @@ Neuer Tag-Name (Enter zum Beenden):
 Das Skript kann jederzeit erneut aufgerufen werden, um weitere Tags zu
 ergänzen; bereits vorhandene Tags werden dabei angezeigt.
 
-### 2. Fotos bearbeiten
+### 2. TwinTag starten
 
 Nach der Installation über `pip install .` steht der Befehl `twintag`
-zur Verfügung:
+zur Verfügung. Der normale Weg ist der Aufruf **ohne** Argumente - dann
+öffnet sich das Startfenster:
 
 ```bash
-twintag --db ~/fotos.db --folder /Fotos/Import
+twintag
 ```
 
-Optional können Unterordner mit einbezogen werden:
+Das Startfenster (Hub) bietet zwei Aktionen:
+
+1. **"Datenbank auswählen"** öffnet einen Datei-Dialog zur Auswahl einer
+   bestehenden `.db`-Datei oder zur Eingabe eines neuen Dateinamens
+   (wird beim Auswählen automatisch angelegt, falls sie noch nicht
+   existiert).
+2. **"Ordner importieren..."** (erst aktiv, sobald eine Datenbank
+   gewählt wurde) öffnet einen Ordner-Dialog und startet danach die
+   gewohnte Bearbeitung (siehe Ablauf unten) in einem eigenen Fenster.
+   Das Startfenster bleibt dabei offen - es können so nacheinander
+   mehrere Ordner importiert werden, ohne TwinTag neu zu starten. Die
+   Checkbox "Unterordner mit einbeziehen" entspricht der
+   `--recursive`-Option des Direktmodus.
+
+**Alternativ (Direktmodus):** Mit `--db` und `--folder` überspringt
+`twintag` das Startfenster und öffnet sofort die Bearbeitung - praktisch
+für Shortcuts, Skripte oder wiederkehrende Importe desselben Ordners:
 
 ```bash
-twintag --db ~/fotos.db --folder /Fotos/Import --recursive
+twintag --db ~/fotos.db --folder /Fotos/Import [--recursive]
 ```
 
 Ohne Installation als Paket kann die Anwendung auch direkt gestartet
 werden (aus dem Projektverzeichnis, oberhalb von `twintag/`):
 
 ```bash
+python -m twintag.main
 python -m twintag.main --db ~/fotos.db --folder /Fotos/Import
 ```
 
 ### Ablauf
 
+0. (Nur im normalen Startfenster-Modus) Datenbank auswählen und Ordner
+   importieren wie oben beschrieben. Im Direktmodus (`--db`/`--folder`)
+   entfällt dieser Schritt.
 1. Der angegebene Ordner wird gescannt. Eine Übersicht zeigt die Anzahl
    gefundener JPG-, RAW-Dateien, erkannter Paare, nicht unterstützter
    Dateien sowie bereits im Zielformat benannter Dateien. Erst nach
@@ -279,11 +304,13 @@ python -m twintag.main --db ~/fotos.db --folder /Fotos/Import
 
 ```
 twintag/
-├── main.py                        # Einstiegspunkt (twintag)
+├── main.py                        # Einstiegspunkt (twintag) - Startfenster oder Direktmodus
 ├── gui/
-│   ├── main_window.py             # Hauptfenster, Workflow-Steuerung
+│   ├── launcher_window.py         # Startfenster/Hub: Datenbank wählen, Ordner importieren
+│   ├── edit_window.py             # Bearbeitungsfenster für einen Ordner (Workflow-Steuerung)
 │   ├── image_viewer.py            # Bildanzeige + dynamische Tag-Felder
-│   └── dialogs.py                 # Übersicht, Zusammenfassung, Tag-Dateinamen-Dialog
+│   ├── dialogs.py                 # Übersicht, Zusammenfassung, Tag-Dateinamen-Dialog
+│   └── theme.py                   # Dark-Theme-Stylesheet (QSS)
 ├── database/
 │   ├── database.py                # SQLite-Zugriff (Schema, CRUD)
 │   └── models.py                  # Persistente Datenmodelle
@@ -297,6 +324,14 @@ twintag/
     ├── args.py                    # Kommandozeilen-Argumente für twintag
     └── setup_db.py                # twintag-setup-Skript (Tag-Definition)
 ```
+
+Das Startfenster (`launcher_window.MainWindow`) ist bewusst als
+erweiterbarer Hub aufgebaut: weitere Aktionen (z.B. eine grafische
+Tag-Definition anstelle von `twintag-setup`, oder eine Such-/
+Statistikansicht über bereits erfasste Fotos) lassen sich hier später
+als weitere Karten/Buttons ergänzen, ohne den bestehenden Ablauf
+umzubauen. Aktuell sind nur "Datenbank auswählen" und "Ordner
+importieren" umgesetzt.
 
 ## Datenbankschema
 
