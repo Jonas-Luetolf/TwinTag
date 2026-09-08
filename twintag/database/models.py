@@ -5,7 +5,7 @@ entsprechen (siehe database.database.Database für das Schema).
 Das Tool ist bewusst generisch gehalten: Es gibt keine fest einprogrammierten
 Felder wie "Loktyp" oder "Loknummer" mehr. Stattdessen werden alle
 Bild-Attribute als frei definierbare "Tags" verwaltet (siehe TagDefinition
-und PhotoTag). Jeder Tag kann beim Einrichten der Datenbank (twintag-setup) als
+und PhotoTag). Jeder Tag kann beim Erstellen der Datenbank (siehe gui.create_db_dialog.CreateDatabaseDialog) als
 Pflichtfeld oder optional markiert werden. Damit lässt sich das Tool auch
 für andere Arten von Fotosammlungen als Trainspotting verwenden.
 """

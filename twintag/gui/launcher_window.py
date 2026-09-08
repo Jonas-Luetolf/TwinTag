@@ -9,9 +9,8 @@ Kommandozeilenargumente erscheint. Es fragt, was man tun möchte, und
   (über einen Datei-Dialog), ohne Tags zu definieren.
 - "Neue Datenbank erstellen...": öffnet einen Dialog zum Anlegen einer
   neuen (oder Ergänzen einer bestehenden) Datenbank inkl. Tag-Definition
-  (Pflicht/Optional) - das grafische Äquivalent zum separaten
-  twintag-setup-Kommandozeilenskript. Wird nach dem Erstellen
-  automatisch als aktive Datenbank übernommen.
+  (Pflicht/Optional). Wird nach dem Erstellen automatisch als aktive
+  Datenbank übernommen.
 - "Ordner importieren": öffnet einen Ordner-Auswahl-Dialog und startet
   danach die gewohnte Bearbeitung (siehe gui.edit_window.EditWindow) für
   diesen Ordner mit der aktuell ausgewählten Datenbank.
@@ -195,9 +194,8 @@ class MainWindow(QMainWindow):
     def create_database(self) -> None:
         """
         Öffnet den Dialog zum Erstellen einer neuen Datenbank inkl.
-        Tag-Definition (GUI-Äquivalent zu twintag-setup). Bei Erfolg
-        wird die neu erstellte Datenbank automatisch als aktive
-        Datenbank übernommen.
+        Tag-Definition. Bei Erfolg wird die neu erstellte Datenbank
+        automatisch als aktive Datenbank übernommen.
         """
         dialog = CreateDatabaseDialog(self)
         if dialog.exec() != CreateDatabaseDialog.Accepted:

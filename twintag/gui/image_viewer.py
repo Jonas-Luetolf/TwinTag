@@ -165,8 +165,9 @@ class ImageViewer(QWidget):
 
         if not self._tag_definitions:
             hint = QLabel(
-                "Keine Tags definiert. Führe 'twintag-setup --db ...' aus, um "
-                "Tags (z.B. Loktyp, Loknummer, Wetter, ...) festzulegen."
+                "Keine Tags definiert. Lege im Startfenster über 'Neue "
+                "Datenbank erstellen...' Tags fest (z.B. Loktyp, "
+                "Loknummer, Wetter, ...)."
             )
             hint.setWordWrap(True)
             hint.setObjectName("subtleLabel")

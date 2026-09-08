@@ -1,7 +1,6 @@
 """
 Dialog zum Erstellen (oder Ergänzen) einer TwinTag-Datenbank direkt aus
-der GUI - das grafische Äquivalent zum `twintag-setup`-Kommandozeilen-
-skript. Fragt einen Datenbankpfad sowie beliebig viele Tags (mit
+der GUI. Fragt einen Datenbankpfad sowie beliebig viele Tags (mit
 Pflicht/Optional-Einstellung) ab und legt die Datenbank samt Tags an.
 
 Wird von gui.launcher_window.MainWindow verwendet: nach erfolgreichem

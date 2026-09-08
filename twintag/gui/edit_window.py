@@ -3,8 +3,7 @@ Bearbeitungsfenster (EditWindow): eine einzelne Import-/Tagging-Sitzung
 für einen Ordner.
 
 Wird vom Startfenster (gui.launcher_window.MainWindow) geöffnet, nachdem
-Datenbank und Ordner ausgewählt wurden - alternativ auch direkt über die
-Kommandozeilenargumente --db/--folder (siehe main.py).
+Datenbank und Ordner dort ausgewählt wurden.
 
 Ablauf:
 1. Ordner scannen, Übersicht anzeigen (OverviewDialog)
@@ -18,8 +17,8 @@ Ablauf:
 
 Es gibt keine fest einprogrammierten Bild-Attribute (wie früher
 "Loktyp"/"Loknummer") mehr - alle Attribute sind frei definierbare Tags
-(siehe database.models.TagDefinition), die über das twintag-setup-Skript
-angelegt werden. Damit ist das Tool für beliebige Foto-Kategorien
+(siehe database.models.TagDefinition), die im Startfenster über "Neue Datenbank
+erstellen..." angelegt werden. Damit ist das Tool für beliebige Foto-Kategorien
 verwendbar, nicht nur für Trainspotting.
 """
 
@@ -77,8 +76,8 @@ class EditWindow(QMainWindow):
         # dasselbe Datum schließen daran an, statt bei 1 zu beginnen.
         self.date_offsets: dict = {}
 
-        # Definierte Tags (Pflicht + optional). Werden über das
-        # twintag-setup-Skript angelegt.
+        # Definierte Tags (Pflicht + optional). Werden im Startfenster
+        # über "Neue Datenbank erstellen..." angelegt.
         self.tag_definitions: List[TagDefinition] = self.db.get_tag_definitions()
 
         self.setWindowTitle(f"TwinTag - Bearbeitung: {self.folder.name}")
@@ -215,7 +214,7 @@ class EditWindow(QMainWindow):
                 "Es sind noch keine Tags definiert. Ohne Tags können "
                 "Dateien nur nach Datum und laufender Nummer benannt "
                 "werden.\n\n"
-                "Tipp: Führe vorher 'twintag-setup --db DEINE_DATENBANK' aus, "
+                "Tipp: Nutze im Startfenster \"Neue Datenbank erstellen...\", "
                 "um Tags (z.B. Loktyp, Loknummer, Motiv, ...) festzulegen.\n\n"
                 "Trotzdem ohne Tags fortfahren?",
                 QMessageBox.Yes | QMessageBox.No,

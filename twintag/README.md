@@ -8,8 +8,8 @@ TwinTag ist ursprünglich für Eisenbahn-Trainspotting-Fotos entstanden,
 ist aber **komplett generisch aufgebaut**: Es gibt keine fest
 einprogrammierten Felder wie "Loktyp" oder "Loknummer" mehr. Stattdessen
 definierst du selbst beliebige **Tags** (z.B. "Loktyp", "Loknummer",
-"Wetter", "Motiv", "Ort", "Fotograf", ...) über das mitgelieferte
-`twintag-setup`-Skript - damit lässt sich TwinTag für beliebige
+"Wetter", "Motiv", "Ort", "Fotograf", ...) im Startfenster über "Neue
+Datenbank erstellen..." - damit lässt sich TwinTag für beliebige
 Foto-Kategorien einsetzen (Vogelbeobachtung, Autos, Flugzeuge, ...).
 
 ## Funktionsumfang
@@ -85,8 +85,9 @@ wird pro Aufnahmetag garantiert nur einmal vergeben.
 
 ## Tags: Pflicht vs. optional
 
-Jeder Tag wird beim Einrichten der Datenbank (`twintag-setup`, siehe unten) als
-**Pflicht** oder **optional** definiert:
+Jeder Tag wird beim Erstellen der Datenbank (im Startfenster über "Neue
+Datenbank erstellen...", siehe unten) als **Pflicht** oder **optional**
+definiert:
 
 - **Pflicht-Tags** (z.B. "Loktyp", "Loknummer") müssen für jedes Bild
   ausgefüllt werden. Die Bearbeitung kann erst abgeschlossen werden,
@@ -104,11 +105,10 @@ Jeder Tag wird beim Einrichten der Datenbank (`twintag-setup`, siehe unten) als
 Die Reihenfolge, in der Tags definiert werden, bestimmt auch ihre
 Reihenfolge im späteren Dateinamen sowie in der Eingabemaske.
 
-Wird `twintag-setup` nicht ausgeführt (keine Tags definiert), funktioniert die
-Anwendung trotzdem - Dateien werden dann nur nach Datum und laufender
-Nummer benannt. Alternativ zum Kommandozeilenskript kann eine Datenbank
-mit Tags auch direkt im Startfenster über "Neue Datenbank erstellen..."
-angelegt werden (siehe Abschnitt "TwinTag starten" unten).
+Wird eine Datenbank ohne Tags verwendet (z.B. über "Datenbank
+auswählen" mit einer neuen, leeren Datei), funktioniert die Anwendung
+trotzdem - Dateien werden dann nur nach Datum und laufender Nummer
+benannt.
 
 ## Früh abschließen (nur bereits bearbeitete Bilder)
 
@@ -176,55 +176,14 @@ pip install -r requirements.txt
 
 ## Nutzung
 
-### 1. Datenbank einrichten und Tags definieren
-
-Vor der ersten Nutzung (oder um später weitere Tags zu definieren) wird
-das interaktive Setup-Skript ausgeführt. Es legt die Datenbank an, falls
-sie noch nicht existiert, und fragt für jeden gewünschten Tag Namen und
-Pflicht/Optional ab:
-
-```bash
-twintag-setup --db ~/fotos.db
-```
-
-Beispieldialog:
-
-```
-Datenbank bereit unter: /home/user/fotos.db
-
-Es sind noch keine Tags definiert.
-
-Du kannst jetzt beliebig viele Tags definieren, ...
-
-Neuer Tag-Name (Enter zum Beenden): Loktyp
-Ist 'Loktyp' ein Pflicht-Tag? [j/N]: j
-  -> Tag 'Loktyp' (PFLICHT) gespeichert.
-
-Neuer Tag-Name (Enter zum Beenden): Loknummer
-Ist 'Loknummer' ein Pflicht-Tag? [j/N]: j
-  -> Tag 'Loknummer' (PFLICHT) gespeichert.
-
-Neuer Tag-Name (Enter zum Beenden): Wetter
-Ist 'Wetter' ein Pflicht-Tag? [j/N]: n
-  -> Tag 'Wetter' (optional) gespeichert.
-
-Neuer Tag-Name (Enter zum Beenden):
-```
-
-Das Skript kann jederzeit erneut aufgerufen werden, um weitere Tags zu
-ergänzen; bereits vorhandene Tags werden dabei angezeigt.
-
-### 2. TwinTag starten
-
 Nach der Installation über `pip install .` steht der Befehl `twintag`
-zur Verfügung. Der normale Weg ist der Aufruf **ohne** Argumente - dann
-öffnet sich das Startfenster:
+zur Verfügung - ganz ohne Argumente oder Optionen:
 
 ```bash
 twintag
 ```
 
-Das Startfenster (Hub) bietet drei Aktionen:
+Das öffnet das Startfenster (Hub) mit drei Aktionen:
 
 1. **"Datenbank auswählen"** öffnet einen Datei-Dialog zur Auswahl einer
    bestehenden `.db`-Datei oder zur Eingabe eines neuen Dateinamens
@@ -232,8 +191,7 @@ Das Startfenster (Hub) bietet drei Aktionen:
    existiert - allerdings ohne Tags, siehe nächster Punkt).
 2. **"Neue Datenbank erstellen..."** öffnet einen Dialog, in dem sowohl
    der Datenbankpfad als auch beliebig viele Tags (Name + Pflicht/
-   Optional) angegeben werden können - das grafische Äquivalent zum
-   `twintag-setup`-Kommandozeilenskript (siehe Abschnitt "Tags" oben).
+   Optional) angegeben werden können (siehe Abschnitt "Tags" oben).
    Tags können über "+ Tag hinzufügen" ergänzt und über das "X" neben
    einer Zeile wieder entfernt werden, bevor auf "Erstellen" geklickt
    wird. Die neu erstellte (oder ergänzte) Datenbank wird danach
@@ -244,30 +202,20 @@ Das Startfenster (Hub) bietet drei Aktionen:
    gewohnte Bearbeitung (siehe Ablauf unten) in einem eigenen Fenster.
    Das Startfenster bleibt dabei offen - es können so nacheinander
    mehrere Ordner importiert werden, ohne TwinTag neu zu starten. Die
-   Checkbox "Unterordner mit einbeziehen" entspricht der
-   `--recursive`-Option des Direktmodus.
-
-**Alternativ (Direktmodus):** Mit `--db` und `--folder` überspringt
-`twintag` das Startfenster und öffnet sofort die Bearbeitung - praktisch
-für Shortcuts, Skripte oder wiederkehrende Importe desselben Ordners:
-
-```bash
-twintag --db ~/fotos.db --folder /Fotos/Import [--recursive]
-```
+   Checkbox "Unterordner mit einbeziehen" bezieht beim Import auch
+   Unterordner mit ein.
 
 Ohne Installation als Paket kann die Anwendung auch direkt gestartet
 werden (aus dem Projektverzeichnis, oberhalb von `twintag/`):
 
 ```bash
 python -m twintag.main
-python -m twintag.main --db ~/fotos.db --folder /Fotos/Import
 ```
 
 ### Ablauf
 
-0. (Nur im normalen Startfenster-Modus) Datenbank auswählen und Ordner
-   importieren wie oben beschrieben. Im Direktmodus (`--db`/`--folder`)
-   entfällt dieser Schritt.
+0. Datenbank auswählen (oder neu erstellen) und Ordner importieren wie
+   oben beschrieben.
 1. Der angegebene Ordner wird gescannt. Eine Übersicht zeigt die Anzahl
    gefundener JPG-, RAW-Dateien, erkannter Paare, nicht unterstützter
    Dateien sowie bereits im Zielformat benannter Dateien. Erst nach
@@ -315,10 +263,10 @@ python -m twintag.main --db ~/fotos.db --folder /Fotos/Import
 
 ```
 twintag/
-├── main.py                        # Einstiegspunkt (twintag) - Startfenster oder Direktmodus
+├── main.py                        # Einstiegspunkt (twintag) - öffnet das Startfenster
 ├── gui/
 │   ├── launcher_window.py         # Startfenster/Hub: Datenbank wählen/erstellen, Ordner importieren
-│   ├── create_db_dialog.py        # Dialog: neue Datenbank + Tags anlegen (GUI-Äquivalent zu twintag-setup)
+│   ├── create_db_dialog.py        # Dialog: neue Datenbank + Tags anlegen
 │   ├── edit_window.py             # Bearbeitungsfenster für einen Ordner (Workflow-Steuerung)
 │   ├── image_viewer.py            # Bildanzeige + dynamische Tag-Felder
 │   ├── dialogs.py                 # Übersicht, Zusammenfassung, Tag-Dateinamen-Dialog
@@ -330,11 +278,8 @@ twintag/
 │   ├── scanner.py                 # Ordner-Scan, JPG/RAW-Paarerkennung
 │   ├── exif_reader.py             # Aufnahmezeit über exiftool
 │   └── renamer.py                 # ID-Vergabe, Validierung, Umbenennung, Löschen
-├── models/
-│   └── image_pair.py              # Laufzeit-Datenmodell (im Speicher)
-└── cli/
-    ├── args.py                    # Kommandozeilen-Argumente für twintag
-    └── setup_db.py                # twintag-setup-Skript (Tag-Definition)
+└── models/
+    └── image_pair.py              # Laufzeit-Datenmodell (im Speicher)
 ```
 
 Das Startfenster (`launcher_window.MainWindow`) ist bewusst als
@@ -391,5 +336,6 @@ Gelöschte Bilder werden **nicht** in der Datenbank gespeichert.
   werden und werden beim Scan als nicht unterstützt gezählt.
 - Unter Linux gibt es kein zuverlässiges Dateierstellungsdatum im
   Dateisystem; als Fallback wird dort die letzte Änderungszeit verwendet.
-- Tags können aktuell nur über `twintag-setup` angelegt werden, nicht direkt
-  in der Bearbeitungsansicht selbst.
+- Tags können aktuell nur beim Erstellen der Datenbank angelegt werden
+  (Startfenster "Neue Datenbank erstellen..."), nicht direkt in der
+  Bearbeitungsansicht selbst.

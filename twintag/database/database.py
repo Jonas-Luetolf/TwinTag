@@ -5,7 +5,7 @@ Das Schema ist bewusst generisch: Es gibt keine fest einprogrammierten
 Spalten für bestimmte Bild-Attribute (wie z.B. "Loktyp"). Stattdessen
 werden alle Attribute als frei definierbare Tags verwaltet (Tabellen
 `tags` und `photo_tags`). Welche Tags es gibt und ob sie Pflicht oder
-optional sind, wird über das `twintag-setup`-Skript festgelegt.
+optional sind, wird über das Startfenster ("Neue Datenbank erstellen...") oder programmatisch über define_tag() festgelegt.
 
 Die Datenbank speichert ausschließlich Bilder, die NICHT gelöscht wurden.
 """
@@ -156,7 +156,7 @@ class Database:
     def define_tag(self, name: str, required: bool) -> int:
         """
         Legt einen Tag-Typ an oder aktualisiert dessen `required`-Flag,
-        falls er schon existiert. Wird vom `twintag-setup`-Skript verwendet,
+        falls er schon existiert. Wird vom "Neue Datenbank erstellen..."-Dialog verwendet,
         wo der Benutzer die Pflicht/Optional-Eigenschaft explizit angibt.
         Gibt die Tag-ID zurück.
         """
@@ -186,7 +186,7 @@ class Database:
         last_used. Legt den Tag an (als optional), falls er unerwartet
         noch nicht existiert. Wird zur Laufzeit beim Speichern eines
         Fotos verwendet - die eigentliche Definition (inkl. `required`)
-        erfolgt über `define_tag()` im twintag-setup-Skript.
+        erfolgt über `define_tag()`, siehe gui.create_db_dialog.CreateDatabaseDialog.
         """
         name = name.strip()
         now = datetime.now(timezone.utc).isoformat()
