@@ -241,8 +241,11 @@ python -m twintag.main
    & Speichern"**: übernimmt alle Tag-Werte des vorherigen Bildes 1:1,
    speichert direkt und wechselt zum nächsten Bild - praktisch, wenn
    mehrere aufeinanderfolgende Fotos dieselben Tag-Werte haben sollen
-   (z.B. mehrere Bilder derselben Lok). Beim ersten Bild ist der Button
-   deaktiviert, da es kein vorheriges Bild gibt.
+   (z.B. mehrere Bilder derselben Lok). Zum Löschen markierte Bilder
+   werden dabei übersprungen: die Werte stammen immer vom letzten
+   davorliegenden Bild, das nicht zum Löschen markiert ist. Beim ersten
+   Bild (bzw. wenn es davor kein behaltenes Bild gibt) ist der Button
+   wirkungslos.
 
 4. Beim Abschließen der Bearbeitung ("Bearbeitung abschließen" oder am
    Ende der Liste) wird zunächst geprüft, ob alle Pflicht-Tags an allen

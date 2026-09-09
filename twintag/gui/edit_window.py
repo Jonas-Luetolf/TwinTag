@@ -144,7 +144,9 @@ class EditWindow(QMainWindow):
         )
         self.copy_prev_button.setToolTip(
             "\u00dcbernimmt die Tag-Werte des vorherigen Bildes 1:1, "
-            "speichert direkt und wechselt zum n\u00e4chsten Bild."
+            "speichert direkt und wechselt zum n\u00e4chsten Bild. Zum "
+            "L\u00f6schen markierte Bilder werden dabei \u00fcbersprungen - "
+            "die Werte stammen vom letzten nicht markierten Bild davor."
         )
         self.copy_prev_button.clicked.connect(self.copy_tags_from_previous_and_next)
         button_row_2.addWidget(self.copy_prev_button)
@@ -435,18 +437,40 @@ class EditWindow(QMainWindow):
         self._show_current()
         self.statusBar().showMessage(message, 1500)
 
+    def _previous_kept_index(self) -> int:
+        """
+        Index des letzten Bildes vor `current_index`, das NICHT zum
+        Löschen markiert ist. -1, falls es kein solches Bild gibt.
+        Zum Löschen markierte Bilder werden übersprungen, weil ihre Tags
+        gleich wieder verworfen würden.
+        """
+        for i in range(self.current_index - 1, -1, -1):
+            if not self.pairs[i].marked_delete:
+                return i
+        return -1
+
     def copy_tags_from_previous_and_next(self) -> None:
         """
         Button "Tags von vorherigem Bild übernehmen & Speichern":
-        übernimmt die Tag-Werte des VORHERIGEN Bildes 1:1 in das aktuell
+        übernimmt die Tag-Werte des vorherigen Bildes 1:1 in das aktuell
         angezeigte Bild, speichert das (mit Undo-Eintrag) und wechselt
         danach zum nächsten Bild - genau wie bei "Speichern & Weiter".
-        Ohne vorheriges Bild (erstes Bild) passiert nichts.
+        Als "vorheriges Bild" gilt das letzte davorliegende Bild, das
+        nicht zum Löschen markiert ist; markierte Bilder werden
+        übersprungen. Gibt es kein solches Bild, passiert nichts.
         """
         if not self.pairs or self.current_index <= 0:
             return
 
-        previous_pair = self.pairs[self.current_index - 1]
+        previous_index = self._previous_kept_index()
+        if previous_index < 0:
+            self.statusBar().showMessage(
+                "Kein vorheriges (nicht zum Löschen markiertes) Bild vorhanden.",
+                2000,
+            )
+            return
+
+        previous_pair = self.pairs[previous_index]
         pair = self.pairs[self.current_index]
 
         self._undo_stack.append((self.current_index, pair.snapshot()))
