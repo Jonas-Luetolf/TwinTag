@@ -1,0 +1,229 @@
+# TwinTag
+
+GUI-Anwendung (PySide6) zum Sortieren, Taggen und Umbenennen von
+JPG+RAW-Fotopaaren. Ursprünglich für Eisenbahn-Trainspotting entstanden,
+aber komplett generisch: alle Bild-Attribute laufen über ein frei
+definierbares Tag-System, es gibt keine fest einprogrammierten Felder.
+
+Lies `twintag/README.md` für die vollständige Nutzerdokumentation
+(Funktionsumfang, Workflow, Datenbankschema). Diese Datei hier ist für
+die Arbeit AM Code gedacht: Architektur, Konventionen, bekannte
+Stolperfallen.
+
+## Ausführen
+
+```bash
+pip install --break-system-packages -q --no-build-isolation --force-reinstall --no-deps -e .
+twintag
+```
+
+`twintag` nimmt keine Kommandozeilenargumente entgegen (die frühere
+CLI mit `--db`/`--folder`/`--recursive` sowie das separate
+`twintag-setup`-Skript wurden bewusst entfernt - alles läuft über die
+GUI). Systemabhängigkeit: `exiftool` muss im PATH sein, sonst fällt die
+Aufnahmezeit-Erkennung auf das Dateisystem-Datum zurück (Warnung beim
+Start, kein Fehler).
+
+Es gibt **keine automatisierte Test-Suite**. Verifikation erfolgt durch
+manuelles Durchklicken oder durch Offscreen-Skripte:
+
+```bash
+QT_QPA_PLATFORM=offscreen python3 -c "..."
+```
+
+Dabei müssen alle modalen `.exec()`-Aufrufe (QMessageBox, eigene
+Dialoge) per Monkeypatch überschrieben werden, sonst blockiert das
+Skript (kein echter Event-Loop läuft). Beispielmuster, siehe auch
+laufende Sessions in der Git-Historie/PR-Beschreibungen:
+
+```python
+from PySide6.QtWidgets import QApplication, QMessageBox
+from twintag.gui.dialogs import OverviewDialog, SummaryDialog
+
+app = QApplication([])
+OverviewDialog.exec = lambda self: OverviewDialog.Accepted
+QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
+QMessageBox.information = staticmethod(lambda *a, **k: None)
+SummaryDialog.exec = lambda self: SummaryDialog.Accepted
+```
+
+`QTimer.singleShot(0, ...)`-Aufrufe (z.B. `EditWindow.start_workflow`)
+feuern nur, wenn die Event-Loop mindestens einmal tickt - nach dem
+Erzeugen des Fensters `app.processEvents()` aufrufen, sonst bleibt
+`self.pairs` leer.
+
+## Paketierung / Build
+
+Alles unter `packaging/` (Details: `packaging/README.md`). Basis ist
+PyInstaller (`packaging/twintag.spec`, gemeinsam fuer alle Plattformen,
+onedir, `console=False`, viele ungenutzte Qt-Module in `EXCLUDES`).
+
+- Linux: `packaging/linux/build_appimage.sh [--with-exiftool]`
+  -> `dist/TwinTag-<version>-x86_64.AppImage`
+- Windows: `packaging/windows/build_windows.ps1` (braucht Inno Setup)
+  -> `dist/TwinTag-<version>-Setup.exe`
+- CI: `.github/workflows/build.yml` baut beide bei Tag `v*` bzw. manuell.
+- macOS: noch nicht umgesetzt.
+
+Version kommt aus `twintag.__version__`. Icons in `packaging/icons/`
+(aus `twintag.svg` generiert). `*.spec` ist per `.gitignore` ausgenommen
+fuer genau diese Datei. Toter Code (`gui/main_window.py`, `cli/`) wird
+vom Einstiegspunkt nicht importiert und landet nicht im Bundle.
+
+## Architektur
+
+Zwei Fenstertypen, bewusst getrennt für Erweiterbarkeit:
+
+```
+main.py
+  └─ gui/launcher_window.py  MainWindow   ("Hub", bleibt die ganze Laufzeit offen)
+       ├─ select_database()      → Database öffnen/anlegen (ohne Tags)
+       ├─ create_database()      → CreateDatabaseDialog → Database + Tags anlegen
+       └─ import_folder()        → Ordner wählen → öffnet EditWindow
+                                       │
+                                       ▼
+                          gui/edit_window.py  EditWindow
+                          (eine Bearbeitungssitzung für einen Ordner)
+```
+
+- **`MainWindow`** (launcher_window.py) hält `self._edit_windows: list`
+  als Referenzen gegen Garbage Collection - jedes `EditWindow` muss dort
+  angehängt werden, sonst verschwindet es trotz `show()`.
+- **`EditWindow`** (edit_window.py, ~650 Zeilen, die größte Datei) ist
+  die eigentliche Tagging-Oberfläche: Scan → Übersicht → Bild-für-Bild
+  taggen → Abschluss-Validierung → Umbenennen/Löschen/DB-Schreiben.
+- Beide sind bewusst als **Hub mit Platz für weitere Aktionen** gebaut
+  (Kommentare in `_build_ui` markieren wo). Geplant, aber NICHT
+  implementiert: Such-/Statistikansicht über `Database.get_all_photos()`.
+
+### Datenfluss innerhalb einer EditWindow-Sitzung
+
+1. `scanner.scan_folder()` liefert `List[ImagePair]` (Laufzeit-Modell,
+   NICHT die DB-Klasse `Photo`). JPG+RAW werden über identischen
+   Dateinamen (ohne Endung) gepaart, sortiert nach `capture_datetime`.
+2. `scanner.detect_existing_format()` erkennt Dateien im Zielformat
+   `YYYYMMDD_ID(...)` (Regex) - relevant für `AlreadyFormattedDialog`
+   und die Offset-Berechnung (siehe unten).
+3. Der Benutzer füllt `pair.tag_values: Dict[str, str]` über die
+   dynamisch generierten Felder in `ImageViewer` (ein Feld pro
+   `TagDefinition`).
+4. `renamer.validate_required_tags()` prüft Pflichtfelder,
+   `renamer.assign_ids_and_new_names()` vergibt IDs (dynamische
+   führende Nullen, pro Aufnahmetag getrennt) und baut den Dateinamen:
+   `YYYYMMDD_ID[_Pflichttag1][_Pflichttag2][_optionalerTag...]` - leere
+   Felder werden weggelassen, kein Platzhalter.
+5. `renamer.delete_marked_pairs()` / `rename_pairs_on_disk()` führen
+   die Dateisystemänderungen aus. Reihenfolge ist bewusst: erst löschen,
+   dann IDs vergeben, dann umbenennen.
+6. `EditWindow._finalize()` schreibt `Photo`- und `PhotoTag`-Zeilen in
+   die DB.
+
+### ID-Eindeutigkeit über mehrere Ordner/Sitzungen hinweg
+
+`EditWindow._compute_db_date_offsets()` liest **alle** bisher in der DB
+gespeicherten `Photo.new_filename`-Werte, parst sie mit
+`detect_existing_format()` und ermittelt pro Aufnahmedatum die höchste
+vergebene ID - unabhängig davon, aus welchem Ordner sie stammen. Neue
+IDs schließen daran an. Das ist notwendig, weil die Datenbank global
+ist, aber pro Import nur ein Ordner gescannt wird - ohne diesen
+DB-weiten Check würden zwei getrennte Importe vom selben Tag
+kollidierende IDs bekommen (siehe Git-Historie: das war ein echter Bug).
+
+## Das Tag-System (Kernkonzept)
+
+Es gibt **keine festen Spalten** wie früher "Loktyp"/"Loknummer" mehr.
+Alles läuft über:
+
+- `database.models.TagDefinition` (id, name, `required: bool`,
+  usage_count, last_used) - Definitionsreihenfolge = Dateinamen-Reihenfolge.
+- `database.models.PhotoTag` - Wert + `include_in_filename` pro Foto.
+- `models.image_pair.ImagePair.tag_values: Dict[str, str]` und
+  `tag_include_in_filename: Dict[str, bool]` zur Laufzeit.
+
+Pflicht-Tags landen **immer automatisch** im Dateinamen. Optionale Tags
+werden **einmalig pro Tag-Typ** (nicht pro Bild!) beim Abschließen
+abgefragt (`TagFilenameDialog`) - das gilt für ALLE definierten
+optionalen Tags, nicht nur die in diesem Durchlauf benutzten (das war
+mal ein Bugfix: vorher wurden nur "benutzte" Tags angeboten, was
+unerwartet war).
+
+Tags werden ausschließlich über `gui/create_db_dialog.py` angelegt
+(GUI-Dialog mit dynamischen Zeilen: Name + "Pflicht"-Checkbox + "X"
+zum Entfernen). Kein CLI-Weg mehr.
+
+## Datenbank
+
+SQLite, ein File pro "Sammlung", schemafrei erweiterbar via
+`Database._migrate_schema()` (ALTER TABLE bei fehlenden Spalten - wichtig
+bei Schemaänderungen: immer eine Migration ergänzen, nie nur
+`_create_tables()` ändern, sonst brechen bestehende `.db`-Dateien).
+
+Tabellen: `tags`, `photos` (mit `original_*_path` UND `current_*_path`
+- letzteres wird erst nach dem Umbenennen befüllt), `photo_tags`.
+Gelöschte Fotos werden nie in die DB geschrieben.
+
+## UI-Konventionen (theme.py)
+
+Dark-Theme-QSS wird global via `app.setStyleSheet(STYLESHEET)` in
+`main.py` gesetzt. Objektname-Konventionen, die das Stylesheet gezielt
+anspricht - bei neuen Widgets wiederverwenden statt neue Regeln zu
+erfinden:
+
+- `QFrame#card` - abgerundetes Panel (Sektionen im Launcher/Viewer)
+- `QLabel#heading` - fette Abschnittsüberschrift
+- `QLabel#subtleLabel` / `QLabel#rowLabel` - gedämpfter Text (12px bzw.
+  14px, für Formular-Zeilenbeschriftungen)
+- `QPushButton#primaryButton` - Mint/Teal-Akzent für die Hauptaktion
+- `QPushButton#dangerButton` - für destruktive Aktionen
+
+**Falle:** Das globale `QPushButton`-Padding (`9px 22px`) drückt bei
+`setFixedWidth()` auf kleine Buttons (z.B. das "X" zum Entfernen einer
+Tag-Zeile) den Text unsichtbar zusammen. Bei schmalen Buttons
+`setStyleSheet("padding: 4px;")` gezielt setzen.
+
+**Falle:** `widget.setObjectName(...)` ändert das Aussehen nicht
+automatisch - `widget.style().unpolish(widget); widget.style().polish(widget)`
+danach aufrufen (siehe `launcher_window.MainWindow._apply_new_database`).
+
+## Bekannte Qt-Fallstricke (bereits gelöst, nicht erneut einbauen)
+
+1. **Tab-Vervollständigung**: `TagLineEdit` (image_viewer.py) fängt Tab
+   in `event()`, NICHT in `keyPressEvent()`, ab. Qt behandelt Tab
+   standardmäßig schon auf `QWidget.event()`-Ebene als
+   Fokuswechsel-Anfrage (`focusNextPrevChild`), bevor `keyPressEvent()`
+   je aufgerufen wird - ein Override von `keyPressEvent()` allein
+   greift für Tab nie, wenn das Widget einen Fokus-Nachbarn hat.
+2. **Pfeiltasten in Eingabefeldern**: QShortcut auf Fensterebene für
+   Pfeil-links/rechts wird von QLineEdit/QComboBox intern für die
+   Cursor-Bewegung verbraucht, wenn der Fokus dort liegt. Deshalb gibt
+   es zusätzlich echte Buttons für jede Aktion (Navigation, Speichern,
+   Löschen, Undo) - Tastenkürzel sind ein Komfort-Extra, nie der einzige
+   Weg.
+3. **Viewer nicht aktualisiert vor Programmablauf-Verzweigung**: Wenn
+   Tag-Werte PROGRAMMATISCH gesetzt werden (nicht durch Tippen in ein
+   sichtbares Feld) und das Fenster danach NICHT zu einem anderen Bild
+   navigiert, muss `self._show_current()` explizit aufgerufen werden,
+   bevor irgendein Code die Formularfelder ausliest (`_sync_fields_to_pair`
+   liest immer die sichtbaren Feldwerte, nicht `pair.tag_values`
+   direkt). Siehe `copy_tags_from_previous_and_next()` beim letzten
+   Bild - das war ein echter Bug (Pflichtfeld-Warnung trotz gesetzter
+   Werte).
+4. **ImagePair ist eine `@dataclass` mit Default-`__eq__`**: Objekte mit
+   zufällig gleichen Feldwerten vergleichen als gleich. Beim Suchen
+   eines bestimmten Paares in einer Liste (z.B. um `current_index` zu
+   setzen) IMMER Identität prüfen (`p is target`), nie `list.index()`
+   oder `==`.
+
+## Code-Stil
+
+- Kommentare/Docstrings auf Deutsch, Bezeichner (Variablen, Funktionen,
+  Klassen) auf Englisch.
+- Dataclasses für Datenmodelle (`models/image_pair.py`,
+  `database/models.py`), keine ORM.
+- Kein Threading - `QTimer.singleShot(0, ...)` wird genutzt, um Arbeit
+  nach dem ersten Event-Loop-Tick zu verschieben (z.B. damit ein Fenster
+  sichtbar ist, bevor ein Dialog darüber erscheint).
+- Bei Änderungen an `renamer.py` oder `scanner.py`: beide Funktionen
+  `assign_ids_and_new_names()` und `detect_existing_format()` müssen
+  zueinander passen (derselbe Dateinamens-Regex), sonst erkennt der
+  Scanner eigene Ausgaben nicht mehr wieder.
