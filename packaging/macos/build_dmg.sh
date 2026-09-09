@@ -2,12 +2,17 @@
 #
 # Baut TwinTag als macOS-App-Bundle (TwinTag.app) und verpackt es in ein DMG.
 #
-#   packaging/macos/build_dmg.sh [--with-exiftool] [--clean]
+#   packaging/macos/build_dmg.sh [--clean]
+#
+# exiftool wird auf macOS IMMER mit eingebettet (keine Opt-out-Option wie
+# bei Linux/Windows): eine per Finder gestartete .app erbt den PATH der
+# Login-Shell nicht, ein extern via Homebrew installiertes exiftool
+# (/opt/homebrew/bin bzw. /usr/local/bin) ist darin also unsichtbar.
 #
 # Voraussetzungen auf dem Build-Rechner (macOS):
 #   - Python 3.12+ mit pip
 #   - Xcode Command Line Tools (liefert hdiutil, sips, iconutil)
-#   - Internetzugang (laedt optional exiftool)
+#   - Internetzugang (laedt exiftool)
 #
 # Das fertige DMG landet unter  dist/TwinTag-<version>-<arch>.dmg
 # (<arch> = arm64 auf Apple Silicon, x86_64 auf Intel - gebaut wird
@@ -24,14 +29,12 @@ BUILD="${ROOT}/build/macos"
 DIST="${ROOT}/dist"
 APP="${DIST}/TwinTag.app"
 
-WITH_EXIFTOOL=0
 CLEAN=0
 for arg in "$@"; do
     case "${arg}" in
-        --with-exiftool) WITH_EXIFTOOL=1 ;;
-        --clean)         CLEAN=1 ;;
+        --clean) CLEAN=1 ;;
         -h|--help)
-            sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+            sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
             exit 0 ;;
         *) echo "Unbekannte Option: ${arg}" >&2; exit 2 ;;
     esac
@@ -54,7 +57,7 @@ PYTHON="${PYTHON:-python3}"
 
 echo ">> TwinTag ${VERSION} - macOS-DMG-Build (${ARCH})"
 echo ">> Projekt : ${ROOT}"
-echo ">> exiftool mitliefern: $([ "${WITH_EXIFTOOL}" = 1 ] && echo ja || echo nein)"
+echo ">> exiftool mitliefern: ja (auf macOS immer)"
 
 # --------------------------------------------------------------------------
 # Aufraeumen
@@ -112,22 +115,20 @@ test -x "${APP}/Contents/MacOS/TwinTag" || {
 }
 
 # --------------------------------------------------------------------------
-# 4. optional: exiftool (Perl-Standalone) ins App-Bundle legen
+# 4. exiftool (Perl-Standalone) ins App-Bundle legen (immer)
 # --------------------------------------------------------------------------
-if [ "${WITH_EXIFTOOL}" = 1 ]; then
-    echo ">> exiftool ${EXIFTOOL_VERSION} herunterladen und einbetten"
-    ET_TGZ="${BUILD}/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz"
-    curl -fL "${EXIFTOOL_URL}" -o "${ET_TGZ}"
-    tar -xzf "${ET_TGZ}" -C "${BUILD}"
-    ET_SRC="${BUILD}/Image-ExifTool-${EXIFTOOL_VERSION}"
-    MACOS_DIR="${APP}/Contents/MacOS"
-    cp -a "${ET_SRC}/exiftool" "${MACOS_DIR}/exiftool"
-    cp -a "${ET_SRC}/lib"      "${MACOS_DIR}/lib"
-    chmod +x "${MACOS_DIR}/exiftool"
-    # rthook_path.py legt Contents/MacOS beim Start vor den PATH, damit
-    # shutil.which("exiftool") das hier findet.
-    echo "   (benoetigt ein System-perl auf dem Zielrechner - bei macOS vorhanden)"
-fi
+echo ">> exiftool ${EXIFTOOL_VERSION} herunterladen und einbetten"
+ET_TGZ="${BUILD}/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz"
+curl -fL "${EXIFTOOL_URL}" -o "${ET_TGZ}"
+tar -xzf "${ET_TGZ}" -C "${BUILD}"
+ET_SRC="${BUILD}/Image-ExifTool-${EXIFTOOL_VERSION}"
+MACOS_DIR="${APP}/Contents/MacOS"
+cp -a "${ET_SRC}/exiftool" "${MACOS_DIR}/exiftool"
+cp -a "${ET_SRC}/lib"      "${MACOS_DIR}/lib"
+chmod +x "${MACOS_DIR}/exiftool"
+# rthook_path.py legt Contents/MacOS beim Start vor den PATH, damit
+# shutil.which("exiftool") das hier findet.
+echo "   (benoetigt ein System-perl auf dem Zielrechner - bei macOS vorhanden)"
 
 # --------------------------------------------------------------------------
 # 5. Ad-hoc-Signatur (kein Developer-Zertifikat) - verhindert unter

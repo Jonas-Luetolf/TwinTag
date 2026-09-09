@@ -105,14 +105,24 @@ Der Installer:
 Auf einem Mac (oder in CI, siehe unten):
 
 ```bash
-packaging/macos/build_dmg.sh                  # ohne exiftool
-packaging/macos/build_dmg.sh --with-exiftool  # exiftool einbetten
-packaging/macos/build_dmg.sh --clean          # build/ und dist/ vorher leeren
+packaging/macos/build_dmg.sh          # Standard-Build
+packaging/macos/build_dmg.sh --clean  # build/ und dist/ vorher leeren
 ```
 
 Ergebnis: `dist/TwinTag-<version>-<arch>.dmg` (`<arch>` = `arm64` bzw.
 `x86_64`). Das DMG enthaelt `TwinTag.app` und eine Verknuepfung nach
 `/Applications` - der Nutzer zieht die App per Drag & Drop dorthin.
+
+Anders als bei Linux/Windows gibt es **keine `--with-exiftool`-Option** -
+exiftool wird auf macOS immer eingebettet. Grund: eine per Finder (bzw.
+`open`) gestartete `.app` erbt den PATH der Login-Shell nicht, sondern
+laeuft mit dem minimalen launchd-PATH (`/usr/bin:/bin:/usr/sbin:/sbin`).
+Ein extern via Homebrew installiertes exiftool liegt unter
+`/opt/homebrew/bin` (Apple Silicon) bzw. `/usr/local/bin` (Intel) und ist
+fuer `shutil.which("exiftool")` im Bundle damit unsichtbar - egal ob es
+im Terminal funktioniert. Nur das eingebettete exiftool, das
+`rthook_path.py` ueber `Contents/MacOS` in den PATH hebt, wird zuverlaessig
+gefunden.
 
 Ablauf des Skripts:
 
@@ -121,10 +131,9 @@ Ablauf des Skripts:
    eingecheckt ist (`sips` + `iconutil`).
 3. PyInstaller baut aus `twintag.spec` ein `.app`-Bundle (der
    `BUNDLE`-Block in der Spec greift nur auf macOS).
-4. `--with-exiftool` legt das Perl-Standalone-`exiftool` samt `lib/` nach
-   `TwinTag.app/Contents/MacOS`. Das braucht ein **System-`perl`** auf dem
-   Zielrechner (bei macOS vorhanden). Ohne die Option faellt TwinTag auf
-   das Dateisystem-Datum zurueck; alternativ `brew install exiftool`.
+4. Das Perl-Standalone-`exiftool` samt `lib/` wird nach
+   `TwinTag.app/Contents/MacOS` gelegt. Das braucht ein **System-`perl`**
+   auf dem Zielrechner (bei macOS vorhanden).
 5. Ad-hoc-Signatur (`codesign --sign -`) - kein Developer-Zertifikat,
    verhindert aber die "ist beschaedigt"-Meldung fuer das frisch gebaute
    Bundle auf Apple Silicon.

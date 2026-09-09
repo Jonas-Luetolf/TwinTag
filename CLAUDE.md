@@ -62,10 +62,14 @@ onedir, `console=False`, viele ungenutzte Qt-Module in `EXCLUDES`).
   -> `dist/TwinTag-<version>-x86_64.AppImage`
 - Windows: `packaging/windows/build_windows.ps1` (braucht Inno Setup)
   -> `dist/TwinTag-<version>-Setup.exe`
-- macOS: `packaging/macos/build_dmg.sh [--with-exiftool]` (nur auf einem
-  Mac, braucht Xcode Command Line Tools) -> `dist/TwinTag-<version>-<arch>.dmg`
-  mit `TwinTag.app`. Der `BUNDLE`-Block in `twintag.spec` greift nur auf
+- macOS: `packaging/macos/build_dmg.sh` (nur auf einem Mac, braucht Xcode
+  Command Line Tools) -> `dist/TwinTag-<version>-<arch>.dmg` mit
+  `TwinTag.app`. Der `BUNDLE`-Block in `twintag.spec` greift nur auf
   macOS; DMG via `hdiutil`, Ad-hoc-`codesign` (keine Notarisierung).
+  exiftool wird hier **immer** eingebettet (kein `--with-exiftool`-Opt-out
+  wie bei Linux/Windows) - eine per Finder gestartete `.app` erbt den
+  Shell-PATH nicht und findet ein extern via Homebrew installiertes
+  exiftool daher nie.
 - CI: `.github/workflows/build.yml` baut alle drei bei Tag `v*` bzw.
   manuell (macOS-Job auf `macos-14` = arm64).
 

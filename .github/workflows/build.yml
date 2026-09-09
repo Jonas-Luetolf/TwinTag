@@ -59,7 +59,7 @@ jobs:
       - name: DMG bauen
         run: |
           chmod +x packaging/macos/build_dmg.sh
-          packaging/macos/build_dmg.sh --with-exiftool
+          packaging/macos/build_dmg.sh
 
       - uses: actions/upload-artifact@v4
         with:
