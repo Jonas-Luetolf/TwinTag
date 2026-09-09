@@ -158,7 +158,28 @@ Teilmenge der bereits bearbeiteten Bilder.
   Dateisystem-Datum zurückgegriffen. Zum manuellen Prüfen einer
   einzelnen Datei: `exiftool -DateTimeOriginal -CreateDate -ModifyDate DATEI.jpg`
 
-## Installation
+## Installation (fertige Pakete)
+
+Am einfachsten ueber ein vorgebautes Paket - kein Python noetig:
+
+- **Linux:** `TwinTag-<version>-x86_64.AppImage` von der Releases-Seite
+  laden, ausfuehrbar machen und starten:
+
+  ```bash
+  chmod +x TwinTag-*-x86_64.AppImage
+  ./TwinTag-*-x86_64.AppImage
+  ```
+
+- **Windows:** `TwinTag-<version>-Setup.exe` herunterladen und
+  ausfuehren. Der Installer bringt `exiftool.exe` gleich mit.
+
+- **macOS:** noch kein fertiges Paket - bitte aus dem Quellcode
+  installieren (siehe unten).
+
+Wie diese Pakete gebaut werden (auch ohne Windows-Rechner, per GitHub
+Actions), steht in [`packaging/README.md`](packaging/README.md).
+
+## Installation aus dem Quellcode
 
 Im Projektverzeichnis (dort, wo `pyproject.toml` liegt):
 

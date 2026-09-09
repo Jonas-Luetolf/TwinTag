@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=TwinTag
+GenericName=Photo Tagger
+Comment=Sort, tag and rename JPG+RAW photo pairs
+Exec=twintag
+Icon=twintag
+Categories=Graphics;Photography;
+Terminal=false
+StartupWMClass=twintag
+Keywords=photo;exif;raw;jpg;rename;tag;

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Hintergrund: abgerundetes Quadrat im Dark-Theme-Ton -->
+  <rect x="0" y="0" width="512" height="512" rx="112" ry="112" fill="#18181b"/>
+  <rect x="8" y="8" width="496" height="496" rx="106" ry="106" fill="none" stroke="#2c2c32" stroke-width="4"/>
+
+  <!-- Hinterer "Zwilling"-Tag, gedaempft -->
+  <g transform="rotate(-18 256 256)">
+    <path d="M150 150 h150 a28 28 0 0 1 20 8 l150 150 a28 28 0 0 1 0 40 l-122 122 a28 28 0 0 1 -40 0 l-150 -150 a28 28 0 0 1 -8 -20 v-122 a28 28 0 0 1 28 -28 z"
+          transform="translate(46 40) scale(0.62)" fill="#3a3a40"/>
+  </g>
+
+  <!-- Vorderer Tag in Akzent-Teal -->
+  <g transform="rotate(-18 256 256)">
+    <path d="M150 150 h150 a30 30 0 0 1 21 9 l151 151 a30 30 0 0 1 0 42 l-120 120 a30 30 0 0 1 -42 0 l-151 -151 a30 30 0 0 1 -9 -21 v-120 a30 30 0 0 1 30 -30 z"
+          transform="translate(6 6) scale(0.62)" fill="#2dd4bf"/>
+    <!-- Loch -->
+    <circle cx="150" cy="150" r="24" transform="translate(6 6) scale(0.62)" fill="#18181b"/>
+    <!-- Schnur -->
+    <path d="M138 138 l-70 -70" transform="translate(6 6) scale(0.62)" stroke="#f5f5f7" stroke-width="14" stroke-linecap="round" fill="none"/>
+  </g>
+</svg>

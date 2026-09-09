@@ -1,0 +1,7 @@
+# Zusaetzliche Abhaengigkeiten nur fuer das Bauen der Distributionen.
+# Installation:  pip install -r packaging/requirements-build.txt
+#
+# Die Laufzeit-Abhaengigkeiten (PySide6, Pillow) kommen aus pyproject.toml
+# bzw. requirements.txt und muessen zusaetzlich installiert sein.
+
+pyinstaller>=6.16

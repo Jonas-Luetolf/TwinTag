@@ -1,0 +1,16 @@
+#!/bin/sh
+# AppRun-Einstiegspunkt fuer das TwinTag-AppImage.
+#
+# Legt das mitgelieferte usr/bin (enthaelt ggf. ein gebuendeltes exiftool)
+# vor den System-PATH und startet dann die von PyInstaller erzeugte
+# Binary. exiftool bleibt optional: fehlt es, faellt TwinTag auf das
+# Dateisystem-Datum zurueck (Warnung beim Start).
+
+HERE="$(dirname "$(readlink -f "${0}")")"
+export PATH="${HERE}/usr/bin:${PATH}"
+
+# Perl-Standalone-exiftool (falls mit --with-exiftool gebaut) braucht
+# seine lib/ neben dem Skript - das erledigt exiftool selbst, sofern es
+# ueber PATH gefunden wird.
+
+exec "${HERE}/usr/bin/twintag" "$@"
