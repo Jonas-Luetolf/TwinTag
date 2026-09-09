@@ -83,22 +83,40 @@ if (-not (Test-Path $exe)) {
 # --- 3. optional: exiftool.exe mitliefern ------------------------------
 if (-not $SkipExifTool) {
     Write-Host ">> exiftool $ExifToolVersion herunterladen"
+
     $zip = Join-Path $env:TEMP "exiftool-$ExifToolVersion.zip"
     $ext = Join-Path $env:TEMP "exiftool-$ExifToolVersion"
+
     curl.exe -L --fail --silent --show-error `
-    "$ExifToolUrl" `
-    -o "$zip"
+        "$ExifToolUrl" `
+        -o "$zip"
+
+    if (-not (Test-Path $zip)) {
+        throw "ExifTool-Download fehlgeschlagen: $zip wurde nicht erzeugt"
+    }
+
+    Write-Host "   Download erfolgreich: $zip"
+
     Remove-Item -Recurse -Force $ext -ErrorAction SilentlyContinue
     Expand-Archive -Path $zip -DestinationPath $ext -Force
 
-    # Im ZIP heisst die Datei "exiftool(-k).exe"; ausserdem gehoert der
-    # Ordner "exiftool_files" daneben (ab exiftool 12.x).
-    $src = Get-ChildItem -Path $ext -Recurse -Filter "exiftool*.exe" | Select-Object -First 1
-    Copy-Item $src.FullName (Join-Path $BundleDir "exiftool.exe") -Force
-    $files = Join-Path $src.DirectoryName "exiftool_files"
-    if (Test-Path $files) {
-        Copy-Item $files (Join-Path $BundleDir "exiftool_files") -Recurse -Force
+    $src = Get-ChildItem -Path $ext -Recurse -Filter "exiftool*.exe" |
+        Select-Object -First 1
+
+    if (-not $src) {
+        throw "exiftool.exe wurde im heruntergeladenen Archiv nicht gefunden"
     }
+
+    Copy-Item $src.FullName (Join-Path $BundleDir "exiftool.exe") -Force
+
+    $files = Join-Path $src.DirectoryName "exiftool_files"
+
+    if (Test-Path $files) {
+        Copy-Item $files `
+            (Join-Path $BundleDir "exiftool_files") `
+            -Recurse -Force
+    }
+
     Write-Host "   exiftool.exe ins Bundle kopiert"
 }
 
