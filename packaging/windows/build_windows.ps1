@@ -37,8 +37,8 @@ $Root      = (Resolve-Path (Join-Path $ScriptDir "..\..")).Path
 $Dist      = Join-Path $Root "dist"
 $BundleDir = Join-Path $Dist "TwinTag"
 
-$ExifToolVersion = "13.30"
-$ExifToolUrl     = "https://exiftool.org/exiftool-${ExifToolVersion}_64.zip"
+$ExifToolVersion = "13.59"
+$ExifToolUrl     = "https://sourceforge.net/projects/exiftool/files/Image-ExifTool-${ExifToolVersion}.tar.gz/download"
 
 $Python = if ($env:PYTHON) { $env:PYTHON } else { "python" }
 

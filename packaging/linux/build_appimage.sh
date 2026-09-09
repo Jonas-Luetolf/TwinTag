@@ -35,7 +35,8 @@ for arg in "$@"; do
     esac
 done
 
-EXIFTOOL_VERSION="13.30"
+EXIFTOOL_VERSION="13.59"
+EXIFTOOL_URL="https://sourceforge.net/projects/exiftool/files/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz/download"
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
 
 VERSION="$(grep -oE '__version__ *= *"[^"]+"' "${ROOT}/twintag/__init__.py" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
@@ -108,7 +109,7 @@ fi
 if [ "${WITH_EXIFTOOL}" = 1 ]; then
     echo ">> exiftool ${EXIFTOOL_VERSION} herunterladen und einbetten"
     ET_TGZ="${BUILD}/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz"
-    curl -fL "https://exiftool.org/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz" -o "${ET_TGZ}"
+    curl -fL "${EXIFTOOL_URL}" -o "${ET_TGZ}"
     tar -xzf "${ET_TGZ}" -C "${BUILD}"
     ET_SRC="${BUILD}/Image-ExifTool-${EXIFTOOL_VERSION}"
     cp -a "${ET_SRC}/exiftool" "${APPDIR}/usr/bin/exiftool"
