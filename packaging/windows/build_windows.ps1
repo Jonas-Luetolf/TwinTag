@@ -85,7 +85,9 @@ if (-not $SkipExifTool) {
     Write-Host ">> exiftool $ExifToolVersion herunterladen"
     $zip = Join-Path $env:TEMP "exiftool-$ExifToolVersion.zip"
     $ext = Join-Path $env:TEMP "exiftool-$ExifToolVersion"
-    Invoke-WebRequest -Uri $ExifToolUrl -OutFile $zip
+    curl.exe -L --fail --silent --show-error `
+    "$ExifToolUrl" `
+    -o "$zip"
     Remove-Item -Recurse -Force $ext -ErrorAction SilentlyContinue
     Expand-Archive -Path $zip -DestinationPath $ext -Force
 
