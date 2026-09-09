@@ -8,7 +8,7 @@ virtuelle Umgebung anfassen muessen.
 |------|--------|--------|--------|
 | Linux (x86_64) | AppImage (portabel, keine Installation) | `linux/build_appimage.sh` | umgesetzt |
 | Windows (x64) | Setup-`.exe` (Inno Setup) | `windows/build_windows.ps1` | umgesetzt |
-| macOS | `.app` / `.dmg` | – | spaeter |
+| macOS (arm64 / x86_64) | `.app` in einem `.dmg` | `macos/build_dmg.sh` | umgesetzt |
 
 Gemeinsame Basis ist **PyInstaller** (`twintag.spec`): daraus entsteht je
 Plattform ein onedir-Bundle in `dist/`, das anschliessend zu AppImage bzw.
@@ -17,16 +17,25 @@ Installer verpackt wird.
 ```
 packaging/
 ├── twintag.spec              # gemeinsame PyInstaller-Spezifikation
+├── rthook_path.py            # Runtime-Hook: Bundle-Ordner vor den PATH
 ├── requirements-build.txt    # nur zum Bauen (pyinstaller)
-├── icons/                    # twintag.svg + daraus generierte .png/.ico
+├── icons/                    # twintag.svg + daraus generierte .png/.ico/.icns
 ├── linux/
 │   ├── build_appimage.sh
 │   ├── AppRun
 │   └── twintag.desktop
-└── windows/
-    ├── build_windows.ps1
-    └── twintag.iss
+├── windows/
+│   ├── build_windows.ps1
+│   └── twintag.iss
+└── macos/
+    └── build_dmg.sh
 ```
+
+Der Runtime-Hook `rthook_path.py` legt beim Start der gefrorenen App das
+Verzeichnis der ausfuehrbaren Datei vor den `PATH`. Dadurch findet
+`shutil.which("exiftool")` ein exiftool, das die Build-Skripte direkt
+neben die Binary bzw. in `TwinTag.app/Contents/MacOS` gelegt haben - auf
+macOS der einzige Weg (kein Installer, der den PATH anpasst).
 
 ## Voraussetzungen
 
@@ -40,6 +49,10 @@ Beide Builds brauchen **Python 3.12+** und Internetzugang (laden
   CI-Workflow).
 - Windows: **Inno Setup 6** (`ISCC.exe`), z.B.
   `winget install JRSoftware.InnoSetup`.
+- macOS: **Xcode Command Line Tools** (`xcode-select --install`) fuer
+  `hdiutil`, `sips`, `iconutil`, `codesign`. Gebaut wird immer fuer die
+  Architektur des Build-Rechners (Apple Silicon -> `arm64`, Intel ->
+  `x86_64`); ein universelles Bundle entsteht nicht.
 
 ## Linux: AppImage bauen
 
@@ -87,17 +100,53 @@ Der Installer:
   exiftool findet. Beim Deinstallieren wird der PATH-Eintrag wieder
   entfernt.
 
+## macOS: DMG bauen
+
+Auf einem Mac (oder in CI, siehe unten):
+
+```bash
+packaging/macos/build_dmg.sh                  # ohne exiftool
+packaging/macos/build_dmg.sh --with-exiftool  # exiftool einbetten
+packaging/macos/build_dmg.sh --clean          # build/ und dist/ vorher leeren
+```
+
+Ergebnis: `dist/TwinTag-<version>-<arch>.dmg` (`<arch>` = `arm64` bzw.
+`x86_64`). Das DMG enthaelt `TwinTag.app` und eine Verknuepfung nach
+`/Applications` - der Nutzer zieht die App per Drag & Drop dorthin.
+
+Ablauf des Skripts:
+
+1. Laufzeit- und Build-Abhaengigkeiten installieren.
+2. `packaging/icons/twintag.icns` aus dem PNG erzeugen, falls noch keines
+   eingecheckt ist (`sips` + `iconutil`).
+3. PyInstaller baut aus `twintag.spec` ein `.app`-Bundle (der
+   `BUNDLE`-Block in der Spec greift nur auf macOS).
+4. `--with-exiftool` legt das Perl-Standalone-`exiftool` samt `lib/` nach
+   `TwinTag.app/Contents/MacOS`. Das braucht ein **System-`perl`** auf dem
+   Zielrechner (bei macOS vorhanden). Ohne die Option faellt TwinTag auf
+   das Dateisystem-Datum zurueck; alternativ `brew install exiftool`.
+5. Ad-hoc-Signatur (`codesign --sign -`) - kein Developer-Zertifikat,
+   verhindert aber die "ist beschaedigt"-Meldung fuer das frisch gebaute
+   Bundle auf Apple Silicon.
+6. `hdiutil` verpackt alles in ein komprimiertes DMG.
+
+Das DMG ist **nicht notariell beglaubigt** (keine Apple-Developer-ID).
+Beim ersten Start muss der Nutzer die App per Rechtsklick -> *Oeffnen*
+bzw. ueber *Systemeinstellungen -> Datenschutz & Sicherheit* freigeben.
+
 ## CI (GitHub Actions)
 
-`.github/workflows/build.yml` baut beide Pakete:
+`.github/workflows/build.yml` baut alle drei Pakete:
 
 - bei jedem Tag `v*` (z.B. `git tag v0.1.0 && git push --tags`) -
   Artefakte werden zusaetzlich an das GitHub-Release gehaengt,
 - manuell ueber *Run workflow* (`workflow_dispatch`) - Artefakte nur als
   Build-Artifact.
 
-Der Windows-Installer laesst sich so **ohne eigenen Windows-Rechner**
-erzeugen.
+Der Windows-Installer und das macOS-DMG lassen sich so **ohne eigenen
+Windows- bzw. Mac-Rechner** erzeugen. Der `macos-dmg`-Job laeuft auf
+`macos-14` (Apple Silicon) und liefert daher ein `arm64`-DMG; fuer einen
+Intel-Build den Runner auf `macos-13` umstellen.
 
 ## Version
 
@@ -116,5 +165,15 @@ ein Release dort erhoehen, committen, taggen.
   spaeter um eines davon erweitert, den Eintrag aus `EXCLUDES` entfernen.
 - **Toter Code:** `twintag/gui/main_window.py` und `twintag/cli/` werden
   vom Einstiegspunkt nicht importiert und landen daher nicht im Bundle.
-- **exiftool-Version** ist in beiden Build-Skripten gepinnt
+- **exiftool-Version** ist in allen drei Build-Skripten gepinnt
   (`EXIFTOOL_VERSION` / `$ExifToolVersion`) - bei Bedarf dort anheben.
+  Linux und macOS teilen sich denselben Perl-Standalone-Tarball von
+  SourceForge.
+- **macOS ohne Signatur:** Gatekeeper markiert das nicht beglaubigte DMG
+  als nicht vertrauenswuerdig. Erststart per Rechtsklick -> *Oeffnen*.
+  Fuer eine echte Auslieferung waeren eine Apple-Developer-ID,
+  `codesign` mit Zertifikat und `notarytool` noetig.
+- **macOS-Perl:** Das gebuendelte exiftool ist die Perl-Version und
+  braucht `/usr/bin/perl`. Apple kuendigt an, Skriptsprachen-Laufzeiten
+  irgendwann zu entfernen - dann muss auf eine andere exiftool-Variante
+  (z.B. Homebrew-Abhaengigkeit) umgestellt werden.

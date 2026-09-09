@@ -62,8 +62,17 @@ onedir, `console=False`, viele ungenutzte Qt-Module in `EXCLUDES`).
   -> `dist/TwinTag-<version>-x86_64.AppImage`
 - Windows: `packaging/windows/build_windows.ps1` (braucht Inno Setup)
   -> `dist/TwinTag-<version>-Setup.exe`
-- CI: `.github/workflows/build.yml` baut beide bei Tag `v*` bzw. manuell.
-- macOS: noch nicht umgesetzt.
+- macOS: `packaging/macos/build_dmg.sh [--with-exiftool]` (nur auf einem
+  Mac, braucht Xcode Command Line Tools) -> `dist/TwinTag-<version>-<arch>.dmg`
+  mit `TwinTag.app`. Der `BUNDLE`-Block in `twintag.spec` greift nur auf
+  macOS; DMG via `hdiutil`, Ad-hoc-`codesign` (keine Notarisierung).
+- CI: `.github/workflows/build.yml` baut alle drei bei Tag `v*` bzw.
+  manuell (macOS-Job auf `macos-14` = arm64).
+
+Der Runtime-Hook `packaging/rthook_path.py` (in `twintag.spec` als
+`runtime_hooks` eingebunden) legt beim Start das Verzeichnis der Binary
+vor den `PATH`, damit das neben die Binary gelegte `exiftool` gefunden
+wird - auf macOS der einzige Weg (kein Installer).
 
 Version kommt aus `twintag.__version__`. Icons in `packaging/icons/`
 (aus `twintag.svg` generiert). `*.spec` ist per `.gitignore` ausgenommen

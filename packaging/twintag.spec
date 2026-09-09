@@ -1,17 +1,20 @@
 # -*- mode: python ; coding: utf-8 -*-
 """
-Gemeinsame PyInstaller-Spezifikation fuer Linux und Windows.
+Gemeinsame PyInstaller-Spezifikation fuer Linux, Windows und macOS.
 
 Aufruf (immer aus dem Projekt-Wurzelverzeichnis):
 
     pyinstaller packaging/twintag.spec --noconfirm
 
-Ergebnis: ein onedir-Bundle unter ``dist/TwinTag`` (Windows) bzw.
-``dist/twintag`` (Linux). Die plattformspezifischen Skripte
-(``packaging/linux/build_appimage.sh``, ``packaging/windows/build_windows.ps1``)
-verpacken dieses Bundle anschliessend zu AppImage bzw. Installer.
+Ergebnis: ein onedir-Bundle unter ``dist/TwinTag`` (Windows / macOS) bzw.
+``dist/twintag`` (Linux); auf macOS zusaetzlich das App-Bundle
+``dist/TwinTag.app``. Die plattformspezifischen Skripte
+(``packaging/linux/build_appimage.sh``, ``packaging/windows/build_windows.ps1``,
+``packaging/macos/build_dmg.sh``) verpacken dieses Bundle anschliessend zu
+AppImage, Installer bzw. DMG.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -23,6 +26,20 @@ IS_WINDOWS = sys.platform.startswith("win")
 IS_MACOS = sys.platform == "darwin"
 
 APP_NAME = "TwinTag" if (IS_WINDOWS or IS_MACOS) else "twintag"
+
+# Version aus twintag/__init__.py (fuer das macOS-App-Bundle noetig).
+_init_src = (ROOT / "twintag" / "__init__.py").read_text(encoding="utf-8")
+_m = re.search(r'__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', _init_src)
+VERSION = _m.group(1) if _m else "0.0.0"
+
+if IS_WINDOWS:
+    ICON = ICONS / "twintag.ico"
+elif IS_MACOS:
+    ICON = ICONS / "twintag.icns"
+    if not ICON.exists():
+        ICON = ICONS / "twintag.png"
+else:
+    ICON = ICONS / "twintag.png"
 
 # Qt-Module, die TwinTag nie importiert - spart mehrere hundert MB.
 EXCLUDES = [
@@ -65,7 +82,7 @@ a = Analysis(
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=[str(ROOT / "packaging" / "rthook_path.py")],
     excludes=EXCLUDES,
     noarchive=False,
     optimize=0,
@@ -89,7 +106,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=str(ICONS / ("twintag.ico" if IS_WINDOWS else "twintag.png")),
+    icon=str(ICON),
 )
 
 coll = COLLECT(
@@ -101,3 +118,27 @@ coll = COLLECT(
     upx_exclude=[],
     name=APP_NAME,
 )
+
+# Auf macOS zusaetzlich ein echtes .app-Bundle erzeugen. Das
+# plattformspezifische Skript (packaging/macos/build_dmg.sh) legt danach
+# optional exiftool hinein und verpackt alles in ein DMG.
+if IS_MACOS:
+    app = BUNDLE(
+        coll,
+        name=f"{APP_NAME}.app",
+        icon=str(ICON),
+        bundle_identifier="com.github.jonas-luetolf.twintag",
+        version=VERSION,
+        info_plist={
+            "CFBundleName": "TwinTag",
+            "CFBundleDisplayName": "TwinTag",
+            "CFBundleShortVersionString": VERSION,
+            "CFBundleVersion": VERSION,
+            "NSHighResolutionCapable": True,
+            "LSApplicationCategoryType": "public.app-category.photography",
+            "LSMinimumSystemVersion": "11.0",
+            # App bringt kein eigenes helles/dunkles Theme mit - Dark-Theme
+            # kommt komplett aus dem eigenen Stylesheet, daher egal.
+            "NSRequiresAquaSystemAppearance": False,
+        },
+    )
