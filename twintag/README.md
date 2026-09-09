@@ -106,9 +106,9 @@ Die Reihenfolge, in der Tags definiert werden, bestimmt auch ihre
 Reihenfolge im späteren Dateinamen sowie in der Eingabemaske.
 
 Wird eine Datenbank ohne Tags verwendet (z.B. über "Datenbank
-auswählen" mit einer neuen, leeren Datei), funktioniert die Anwendung
-trotzdem - Dateien werden dann nur nach Datum und laufender Nummer
-benannt.
+auswählen" mit einer bestehenden, noch leeren `.db`-Datei), funktioniert
+die Anwendung trotzdem - Dateien werden dann nur nach Datum und
+laufender Nummer benannt.
 
 ## Früh abschließen (nur bereits bearbeitete Bilder)
 
@@ -185,10 +185,11 @@ twintag
 
 Das öffnet das Startfenster (Hub) mit drei Aktionen:
 
-1. **"Datenbank auswählen"** öffnet einen Datei-Dialog zur Auswahl einer
-   bestehenden `.db`-Datei oder zur Eingabe eines neuen Dateinamens
-   (wird beim Auswählen automatisch angelegt, falls sie noch nicht
-   existiert - allerdings ohne Tags, siehe nächster Punkt).
+1. **"Datenbank auswählen"** öffnet einen "Datei öffnen"-Dialog zur
+   Auswahl einer bestehenden Datenbankdatei (`.db` oder `.sqlite`). Zum
+   Anlegen einer neuen Datenbank dient ausschließlich "Neue Datenbank
+   erstellen..." (siehe nächster Punkt) - so ist auch die Tag-Definition
+   sichergestellt.
 2. **"Neue Datenbank erstellen..."** öffnet einen Dialog, in dem sowohl
    der Datenbankpfad als auch beliebig viele Tags (Name + Pflicht/
    Optional) angegeben werden können (siehe Abschnitt "Tags" oben).

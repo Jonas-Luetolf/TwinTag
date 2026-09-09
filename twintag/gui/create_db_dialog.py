@@ -156,7 +156,7 @@ class CreateDatabaseDialog(QDialog):
             self,
             "Datenbankpfad w\u00e4hlen",
             self.path_edit.text() or str(Path.home() / "twintag.db"),
-            "SQLite-Datenbank (*.db);;Alle Dateien (*)",
+            "SQLite-Datenbank (*.db *.sqlite);;Alle Dateien (*)",
             options=QFileDialog.DontConfirmOverwrite,
         )
         if path_str:

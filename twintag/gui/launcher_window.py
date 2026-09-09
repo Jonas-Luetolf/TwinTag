@@ -5,8 +5,8 @@ Dies ist das eigentliche "Hauptfenster", das beim Start von TwinTag ohne
 Kommandozeilenargumente erscheint. Es fragt, was man tun möchte, und
 öffnet für jede Aktion ein eigenes Fenster:
 
-- "Datenbank auswählen": öffnet/erstellt eine SQLite-Datenbankdatei
-  (über einen Datei-Dialog), ohne Tags zu definieren.
+- "Datenbank auswählen": öffnet eine bestehende SQLite-Datenbankdatei
+  (über einen "Datei öffnen"-Dialog), ohne Tags zu definieren.
 - "Neue Datenbank erstellen...": öffnet einen Dialog zum Anlegen einer
   neuen (oder Ergänzen einer bestehenden) Datenbank inkl. Tag-Definition
   (Pflicht/Optional). Wird nach dem Erstellen automatisch als aktive
@@ -160,20 +160,18 @@ class MainWindow(QMainWindow):
 
     def select_database(self) -> None:
         """
-        Öffnet einen Datei-Dialog zur Auswahl einer bestehenden oder
-        neuen SQLite-Datenbankdatei. Ein "Speichern unter"-Dialog wird
-        bewusst verwendet, da er sowohl das Anklicken einer bestehenden
-        Datei als auch die Eingabe eines neuen Dateinamens erlaubt -
-        beides wird hier unterstützt (Database() legt die Datei bei
-        Bedarf automatisch an, allerdings OHNE Tags - für eine neue
-        Datenbank mit Tag-Definition siehe "Neue Datenbank erstellen...").
+        Öffnet einen "Datei öffnen"-Dialog zur Auswahl einer bestehenden
+        SQLite-Datenbankdatei. Bewusst KEIN "Speichern unter"-Dialog:
+        eine neue Datenbank wird ausschließlich über "Neue Datenbank
+        erstellen..." angelegt (dort inkl. Tag-Definition). Wählt man
+        hier eine noch nicht existierende Datei, legt Database() sie zwar
+        an - dann aber ohne Tags.
         """
-        path_str, _filter = QFileDialog.getSaveFileName(
+        path_str, _filter = QFileDialog.getOpenFileName(
             self,
-            "Datenbank ausw\u00e4hlen oder neu anlegen",
-            str(Path.home() / "twintag.db"),
-            "SQLite-Datenbank (*.db);;Alle Dateien (*)",
-            options=QFileDialog.DontConfirmOverwrite,
+            "Datenbank \u00f6ffnen",
+            str(Path.home()),
+            "SQLite-Datenbank (*.db *.sqlite);;Alle Dateien (*)",
         )
         if not path_str:
             return
