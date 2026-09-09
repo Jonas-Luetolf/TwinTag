@@ -38,8 +38,7 @@ $Dist      = Join-Path $Root "dist"
 $BundleDir = Join-Path $Dist "TwinTag"
 
 $ExifToolVersion = "13.59"
-$ExifToolUrl     = "https://sourceforge.net/projects/exiftool/files/Image-ExifTool-${ExifToolVersion}.tar.gz/download"
-
+$ExifToolUrl = "https://sourceforge.net/projects/exiftool/files/exiftool-${ExifToolVersion}_64.zip/download"
 $Python = if ($env:PYTHON) { $env:PYTHON } else { "python" }
 
 # --- Version aus twintag/__init__.py -------------------------------------
@@ -87,34 +86,62 @@ if (-not $SkipExifTool) {
     $zip = Join-Path $env:TEMP "exiftool-$ExifToolVersion.zip"
     $ext = Join-Path $env:TEMP "exiftool-$ExifToolVersion"
 
+    # Download
+    Write-Host "   Download: $ExifToolUrl"
     curl.exe -L --fail --silent --show-error `
         "$ExifToolUrl" `
         -o "$zip"
 
+    if ($LASTEXITCODE -ne 0) {
+        throw "ExifTool-Download fehlgeschlagen (curl exit code $LASTEXITCODE)"
+    }
+
     if (-not (Test-Path $zip)) {
-        throw "ExifTool-Download fehlgeschlagen: $zip wurde nicht erzeugt"
+        throw "ExifTool-ZIP wurde nicht erzeugt: $zip"
     }
 
     Write-Host "   Download erfolgreich: $zip"
 
+    # ZIP entpacken
+    Write-Host "   Entpacke ZIP nach: $ext"
+
     Remove-Item -Recurse -Force $ext -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $ext | Out-Null
+
     Expand-Archive -Path $zip -DestinationPath $ext -Force
 
-    $src = Get-ChildItem -Path $ext -Recurse -Filter "exiftool*.exe" |
+    Write-Host "   ZIP erfolgreich entpackt"
+
+    # Exe suchen
+    Write-Host "   Suche exiftool.exe"
+
+    $src = Get-ChildItem `
+        -Path $ext `
+        -Recurse `
+        -Filter "exiftool*.exe" |
         Select-Object -First 1
 
     if (-not $src) {
-        throw "exiftool.exe wurde im heruntergeladenen Archiv nicht gefunden"
+        throw "Keine exiftool*.exe im ZIP gefunden"
     }
 
-    Copy-Item $src.FullName (Join-Path $BundleDir "exiftool.exe") -Force
+    Write-Host "   Gefunden: $($src.FullName)"
 
+    Copy-Item `
+        $src.FullName `
+        (Join-Path $BundleDir "exiftool.exe") `
+        -Force
+
+    # exiftool_files kopieren
     $files = Join-Path $src.DirectoryName "exiftool_files"
 
     if (Test-Path $files) {
-        Copy-Item $files `
+        Write-Host "   Kopiere exiftool_files"
+        Copy-Item `
+            $files `
             (Join-Path $BundleDir "exiftool_files") `
-            -Recurse -Force
+            -Recurse `
+            -Force
     }
 
     Write-Host "   exiftool.exe ins Bundle kopiert"
@@ -122,13 +149,23 @@ if (-not $SkipExifTool) {
 
 # --- 4. Inno Setup ----------------------------------------------------
 $iscc = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
-if (-not $iscc) {
-    $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-    if (Test-Path $candidate) { $iscc = $candidate } else {
-        throw "ISCC.exe (Inno Setup 6) nicht gefunden. Installation: winget install JRSoftware.InnoSetup"
-    }
-} else {
+
+if ($iscc) {
     $iscc = $iscc.Source
+} else {
+    $candidates = @(
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+        "C:\Program Files\Inno Setup 6\ISCC.exe"
+    )
+
+    $iscc = $candidates |
+        Where-Object { Test-Path $_ } |
+        Select-Object -First 1
+
+    if (-not $iscc) {
+        throw "ISCC.exe (Inno Setup 6) nicht gefunden."
+    }
 }
 
 Write-Host ">> Installer kompilieren mit $iscc"
