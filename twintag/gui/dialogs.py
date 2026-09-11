@@ -43,8 +43,8 @@ class OverviewDialog(QDialog):
         raw_only_line = ""
         if scan_result.raw_only_count:
             raw_only_line = (
-                f"Davon nur RAW (ohne JPG, keine Bildvorschau): "
-                f"{scan_result.raw_only_count}<br>"
+                f"Davon nur RAW (ohne JPG, Vorschau aus eingebettetem "
+                f"Kamera-JPEG): {scan_result.raw_only_count}<br>"
             )
 
         text = (

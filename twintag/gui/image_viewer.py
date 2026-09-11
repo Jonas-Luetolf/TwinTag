@@ -1,7 +1,10 @@
 """
 Widget zur Anzeige eines einzelnen Bildes (die JPG-Datei, falls
-vorhanden - bei einem RAW-Alleingang gibt es keine Bild-Vorschau, siehe
-ImageViewer.load_pair) sowie der zugehörigen Eingabefelder.
+vorhanden - bei einem RAW-Alleingang wird stattdessen das in der
+RAW-Datei eingebettete Kamera-Vorschaubild per exiftool extrahiert und
+nur im Speicher gehalten, siehe ImageViewer._load_full_pixmap und
+exif_reader.extract_embedded_preview) sowie der zugehörigen
+Eingabefelder.
 
 Es gibt keine fest einprogrammierten Felder mehr - für jeden in der
 Datenbank definierten Tag (siehe database.models.TagDefinition) wird
@@ -27,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from twintag.database.models import TagDefinition
+from twintag.image_processing.exif_reader import extract_embedded_preview
 from twintag.models.image_pair import ImagePair
 
 
@@ -89,6 +93,13 @@ class ImageViewer(QWidget):
         self._tag_definitions: List[TagDefinition] = tag_definitions or []
         self._tag_fields: Dict[str, QLineEdit] = {}
         self._current_pair: Optional[ImagePair] = None
+        # Cache für das volle (unskalierte) Pixmap des aktuell gezeigten
+        # Paares - vermeidet, bei jedem resizeEvent (z.B. Fenster ziehen)
+        # das Bild erneut von der Festplatte zu laden bzw. bei einem RAW
+        # ohne JPG exiftool erneut für die Vorschau-Extraktion aufzurufen.
+        # Identitätsvergleich (siehe CLAUDE.md Fallstrick 4), nicht `==`.
+        self._cached_pixmap_pair: Optional[ImagePair] = None
+        self._cached_pixmap: Optional[QPixmap] = None
         self._build_ui()
 
     # ------------------------------------------------------------------ #
@@ -215,30 +226,64 @@ class ImageViewer(QWidget):
         """Zeigt das übergebene Bildpaar in der GUI an."""
         self._current_pair = pair
 
-        if pair.jpg_path is None:
-            # RAW-Alleingang: Qt kann Kamera-RAW-Formate (CR2/CR3/ARW)
-            # nicht direkt rendern, daher nur ein Hinweistext statt
-            # einer Vorschau. Taggen/Umbenennen funktioniert trotzdem.
-            self.image_label.setPixmap(QPixmap())
-            self.image_label.setText(
-                f"Keine Vorschau verfügbar (RAW ohne JPG):\n{pair.raw_path.name}"
-            )
-        else:
-            pixmap = QPixmap(str(pair.jpg_path))
-            if pixmap.isNull():
+        # Volles Pixmap nur neu laden/extrahieren, wenn sich das Paar
+        # tatsächlich geändert hat - resizeEvent() ruft load_pair() mit
+        # demselben Paar erneut auf, um nur die Skalierung anzupassen.
+        if self._cached_pixmap_pair is not pair:
+            self._cached_pixmap_pair = pair
+            self._cached_pixmap = self._load_full_pixmap(pair)
+
+        if self._cached_pixmap is None:
+            if pair.jpg_path is not None:
                 self.image_label.setText(
                     f"Bild konnte nicht geladen werden:\n{pair.jpg_path.name}"
                 )
-                self.image_label.setPixmap(QPixmap())
             else:
-                scaled = pixmap.scaled(
-                    self.image_label.size(),
-                    Qt.KeepAspectRatio,
-                    Qt.SmoothTransformation,
+                # RAW-Alleingang ohne extrahierbares Vorschaubild (kein
+                # exiftool verfügbar, oder die Datei enthält keines der
+                # bekannten Preview-Tags). Taggen/Umbenennen funktioniert
+                # trotzdem, nur die Anzeige entfällt.
+                self.image_label.setText(
+                    f"Keine Vorschau verfügbar (RAW ohne JPG):\n{pair.raw_path.name}"
                 )
-                self.image_label.setPixmap(scaled)
+            self.image_label.setPixmap(QPixmap())
+        else:
+            scaled = self._cached_pixmap.scaled(
+                self.image_label.size(),
+                Qt.KeepAspectRatio,
+                Qt.SmoothTransformation,
+            )
+            self.image_label.setPixmap(scaled)
+            self.image_label.setToolTip(
+                ""
+                if pair.jpg_path is not None
+                else "Vorschau aus dem in der RAW-Datei eingebetteten "
+                "Kamera-JPEG (nicht 1:1 identisch mit einem eigenen "
+                "RAW-Konverter, für die Bearbeitung aber ausreichend)."
+            )
 
         self.filename_label.setText(" + ".join(p.name for p in pair.all_paths))
+
+    @staticmethod
+    def _load_full_pixmap(pair: ImagePair) -> Optional[QPixmap]:
+        """
+        Lädt das unskalierte Vorschaubild für `pair`: das JPG, falls
+        vorhanden, sonst das in der RAW-Datei eingebettete
+        Kamera-Vorschaubild (siehe exif_reader.extract_embedded_preview -
+        wird nur im Speicher gehalten, nie auf die Festplatte
+        geschrieben). None, falls nichts davon geklappt hat.
+        """
+        if pair.jpg_path is not None:
+            pixmap = QPixmap(str(pair.jpg_path))
+            return pixmap if not pixmap.isNull() else None
+
+        preview_bytes = extract_embedded_preview(pair.raw_path)
+        if preview_bytes is None:
+            return None
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(preview_bytes):
+            return None
+        return pixmap
         if pair.capture_datetime is not None:
             self.capture_time_label.setText(
                 pair.capture_datetime.strftime("%Y-%m-%d %H:%M:%S")

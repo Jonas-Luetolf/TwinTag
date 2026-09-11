@@ -72,7 +72,12 @@ class ScanResult:
 
     @property
     def raw_only_count(self) -> int:
-        """Anzahl der Paare ohne JPG (nur RAW) - keine Bildvorschau möglich."""
+        """
+        Anzahl der Paare ohne JPG (nur RAW). Die Vorschau kommt dann aus
+        dem in der RAW-Datei eingebetteten Kamera-JPEG (siehe
+        gui.image_viewer.ImageViewer._load_full_pixmap) - nicht "keine
+        Vorschau", nur eine andere Quelle dafür.
+        """
         return sum(1 for p in self.pairs if p.jpg_path is None)
 
     @property

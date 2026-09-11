@@ -1,5 +1,7 @@
 """
-Liest die Aufnahmezeit eines Bildes aus.
+Liest die Aufnahmezeit eines Bildes aus und extrahiert bei Bedarf das in
+einer RAW-Datei eingebettete Vorschaubild (für die Anzeige eines RAW
+ohne zugehöriges JPG in ImageViewer - siehe extract_embedded_preview()).
 
 Primär wird das Kommandozeilen-Tool `exiftool` verwendet. Da nicht jede
 Kamera/App das Feld DateTimeOriginal befüllt, werden mehrere gängige
@@ -30,6 +32,19 @@ _EXIF_DATE_TAGS = ["DateTimeOriginal", "CreateDate", "ModifyDate"]
 # Manche Kameras schreiben bei fehlender Zeitinformation Nullen statt
 # das Feld leer zu lassen - das zählt als "kein gültiger Wert".
 _INVALID_EXIF_VALUES = {"", "0000-00-00 00:00:00", "-", ":  :     :  :"}
+
+# Reihenfolge, in der nach einem eingebetteten Vorschaubild gesucht wird.
+# PreviewImage ist bei CR2/CR3/ARW praktisch immer vorhanden (oft nahe
+# Vollauflösung, vom Kamerahersteller selbst gerendert - JPEG-Engine der
+# Kamera, nicht 1:1 identisch mit einem eigenen RAW-Konverter, aber für
+# eine Vorschau beim Taggen völlig ausreichend). ThumbnailImage ist der
+# Fallback, falls eine Datei ausnahmsweise kein PreviewImage enthält.
+_EMBEDDED_PREVIEW_TAGS = ["PreviewImage", "ThumbnailImage"]
+
+# JPEG-Dateien beginnen immer mit diesem Byte-Marker (SOI) - dient hier
+# als Plausibilitätsprüfung, dass exiftool tatsächlich Bilddaten und
+# nicht z.B. eine leere/fehlerhafte Ausgabe geliefert hat.
+_JPEG_MAGIC = b"\xff\xd8"
 
 # Wird einmalig ermittelt, ob exiftool überhaupt verfügbar ist.
 _EXIFTOOL_AVAILABLE: Optional[bool] = None
@@ -103,6 +118,35 @@ def _file_creation_datetime(path: Path) -> datetime:
         return datetime.fromtimestamp(timestamp)
     except (OverflowError, OSError, ValueError):
         return datetime.fromtimestamp(stat.st_mtime)
+
+
+def extract_embedded_preview(raw_path: Path) -> Optional[bytes]:
+    """
+    Liest das größte eingebettete Vorschaubild aus einer RAW-Datei
+    (siehe _EMBEDDED_PREVIEW_TAGS) und gibt dessen rohe JPEG-Bytes
+    zurück - ausschließlich im Speicher, es wird keine temporäre Datei
+    angelegt. Aufrufer (ImageViewer) laden die Bytes direkt in ein
+    QPixmap und verwerfen sie danach wieder.
+
+    Gibt None zurück, falls exiftool fehlt, fehlschlägt, oder die Datei
+    keines der bekannten Vorschaubild-Tags enthält - der Aufrufer zeigt
+    in diesem Fall einen Hinweistext statt einer Vorschau.
+    """
+    if not exiftool_available():
+        return None
+    for tag in _EMBEDDED_PREVIEW_TAGS:
+        try:
+            result = subprocess.run(
+                ["exiftool", "-b", f"-{tag}", str(raw_path)],
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
+        except (subprocess.SubprocessError, OSError):
+            return None
+        if result.returncode == 0 and result.stdout.startswith(_JPEG_MAGIC):
+            return result.stdout
+    return None
 
 
 def get_capture_datetime(image_path: Path) -> Tuple[datetime, str]:

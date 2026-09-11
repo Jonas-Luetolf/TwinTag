@@ -119,8 +119,15 @@ main.py
    Ein `ImagePair` hat immer mindestens einen der beiden Pfade gesetzt,
    nie beide `None` - ein RAW ohne JPG ist ein normales `ImagePair` mit
    `jpg_path is None` (siehe `ImagePair.display_path`/`all_paths`),
-   nicht mehr "nicht unterstützt". Einzige Einschränkung: keine
-   Bildvorschau in `ImageViewer` (Qt kann CR2/CR3/ARW nicht rendern).
+   nicht mehr "nicht unterstützt". `ImageViewer` zeigt dafür die
+   Vorschau aus dem in der RAW-Datei eingebetteten Kamera-JPEG
+   (`exif_reader.extract_embedded_preview()`, per `exiftool -b
+   -PreviewImage/-ThumbnailImage`, Bytes nur im Speicher, nie auf
+   Platte) - Qt selbst kann CR2/CR3/ARW nicht direkt rendern. Ohne
+   exiftool oder ohne eingebettetes Vorschaubild: Hinweistext statt
+   Vorschau. `ImageViewer` cacht das volle Pixmap pro Paar
+   (`_cached_pixmap_pair`, Identitätsvergleich), damit `resizeEvent()`
+   nicht bei jedem Fenster-Resize erneut exiftool aufruft.
 2. `scanner.detect_existing_format()` erkennt Dateien im Zielformat
    `YYYYMMDD_ID(...)` (Regex) - relevant für `AlreadyFormattedDialog`
    und die Offset-Berechnung (siehe unten).

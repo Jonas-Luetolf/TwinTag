@@ -24,8 +24,10 @@ Foto-Kategorien einsetzen (Vogelbeobachtung, Autos, Flugzeuge, ...).
 - Import eines Ordners (optional inkl. Unterordner) mit automatischer
   Zuordnung von JPG- und RAW-Dateien über den identischen Dateinamen.
   Einzelne JPGs und einzelne RAWs (ohne Gegenstück) werden ebenfalls
-  unterstützt - für ein RAW ohne JPG gibt es allerdings keine
-  Bildvorschau (die Bearbeitung selbst funktioniert trotzdem normal).
+  unterstützt - für ein RAW ohne JPG wird die Vorschau aus dem darin
+  eingebetteten Kamera-Vorschaubild gewonnen (per exiftool, nur im
+  Speicher, keine temporäre Datei); ohne exiftool bzw. ohne ein solches
+  eingebettetes Bild erscheint stattdessen ein Hinweistext.
 - Anzeige der JPGs mit Aufnahmezeit (aus EXIF, sonst Dateisystem-Fallback;
   bei einem RAW ohne JPG wird die Aufnahmezeit direkt aus dessen EXIF-
   Daten gelesen).
@@ -368,9 +370,12 @@ Gelöschte Bilder werden **nicht** in der Datenbank gespeichert.
 - Keine Suche, Statistik- oder Kartenansicht (durch das Datenbankschema
   aber für spätere Erweiterungen vorbereitet).
 - RAW-Dateien ohne zugehöriges JPG werden getaggt/umbenannt/gelöscht wie
-  jedes andere Bild, können aber nicht als Bildvorschau angezeigt
-  werden (Qt kann Kamera-RAW-Formate nicht direkt rendern) - statt der
-  Vorschau erscheint ein Hinweistext mit dem Dateinamen.
+  jedes andere Bild; die Vorschau stammt dabei aus dem in der RAW-Datei
+  eingebetteten Kamera-JPEG (per exiftool extrahiert, nur im Speicher) -
+  das ist die kamerainterne Vorschau, nicht das Ergebnis eines eigenen
+  RAW-Konverters, für die Bearbeitung aber ausreichend. Ohne exiftool
+  oder falls die Datei kein eingebettetes Vorschaubild enthält,
+  erscheint stattdessen ein Hinweistext.
 - Unter Linux gibt es kein zuverlässiges Dateierstellungsdatum im
   Dateisystem; als Fallback wird dort die letzte Änderungszeit verwendet.
 - Tags können aktuell nur über `twintag-setup` angelegt werden, nicht direkt
