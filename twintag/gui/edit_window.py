@@ -622,9 +622,9 @@ class EditWindow(QMainWindow):
         # unabhängig vom neuen Dateinamen in der DB nachvollziehbar bleiben.
         original_info = {
             id(pair): {
-                "jpg_name": pair.jpg_path.name,
+                "jpg_name": pair.jpg_path.name if pair.jpg_path else None,
                 "raw_name": pair.raw_path.name if pair.raw_path else None,
-                "jpg_path": str(pair.jpg_path),
+                "jpg_path": str(pair.jpg_path) if pair.jpg_path else None,
                 "raw_path": str(pair.raw_path) if pair.raw_path else None,
             }
             for pair in kept_pairs
@@ -653,7 +653,7 @@ class EditWindow(QMainWindow):
                 original_jpg_path=info["jpg_path"],
                 original_raw_path=info["raw_path"],
                 new_filename=pair.new_stem,
-                current_jpg_path=str(pair.jpg_path),
+                current_jpg_path=str(pair.jpg_path) if pair.jpg_path else None,
                 current_raw_path=str(pair.raw_path) if pair.raw_path else None,
                 capture_datetime=(
                     pair.capture_datetime.isoformat()

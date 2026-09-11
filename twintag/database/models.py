@@ -48,21 +48,27 @@ class PhotoTag:
 
 @dataclass
 class Photo:
-    """Ein behaltenes, fertig verarbeitetes Foto (Tabelle photos)."""
+    """
+    Ein behaltenes, fertig verarbeitetes Foto (Tabelle photos).
+
+    JPG- und RAW-Felder sind beide optional (nie aber gleichzeitig
+    beide None) - unterstützt werden JPG+RAW-Paare, einzelne JPGs und
+    einzelne RAWs (siehe models.image_pair.ImagePair).
+    """
 
     id: Optional[int]
 
-    original_jpg_name: str
+    original_jpg_name: Optional[str]
     original_raw_name: Optional[str]
 
-    original_jpg_path: str
+    original_jpg_path: Optional[str]
     original_raw_path: Optional[str]
 
     new_filename: str  # Basisname ohne Endung, z.B. 20260708_001_Re460_460012
 
     # Vollständiger Pfad der Datei NACH dem Umbenennen - also der Pfad,
     # unter dem die Datei tatsächlich aktuell auf der Festplatte liegt.
-    current_jpg_path: str
+    current_jpg_path: Optional[str]
     current_raw_path: Optional[str]
 
     capture_datetime: Optional[str]  # ISO-Zeitstempel als String

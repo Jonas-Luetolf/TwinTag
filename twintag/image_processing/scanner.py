@@ -1,7 +1,10 @@
 """
 Durchsucht einen Importordner nach JPG- und RAW-Dateien und führt sie
 über den identischen Dateinamen (ohne Endung) zu ImagePair-Objekten
-zusammen.
+zusammen. Unterstützt werden JPG+RAW-Paare, einzelne JPGs UND einzelne
+RAWs (z.B. weil zur betreffenden Aufnahme kein JPG existiert oder es
+separat gelöscht wurde) - ein ImagePair hat also immer mindestens einen
+der beiden Pfade gesetzt, nie beide leer.
 
 Wichtig: Die Zuordnung erfolgt AUSSCHLIESSLICH über den Dateinamen ohne
 Endung, innerhalb desselben Verzeichnisses. Es findet keine zusätzliche
@@ -68,6 +71,11 @@ class ScanResult:
         return len(self.pairs)
 
     @property
+    def raw_only_count(self) -> int:
+        """Anzahl der Paare ohne JPG (nur RAW) - keine Bildvorschau möglich."""
+        return sum(1 for p in self.pairs if p.jpg_path is None)
+
+    @property
     def already_formatted_pairs(self) -> List[ImagePair]:
         """Teilmenge von `pairs`, deren Dateiname bereits dem Zielformat entspricht."""
         return [p for p in self.pairs if p.already_formatted]
@@ -111,18 +119,12 @@ def scan_folder(folder: Path, recursive: bool = False) -> ScanResult:
     pairs: List[ImagePair] = []
     for (parent, stem), files in groups.items():
         jpg_path = files.get("jpg")
-        if jpg_path is None:
-            # RAW ohne zugehöriges JPG kann nicht angezeigt werden ->
-            # zählt als nicht unterstützt, da die Vorschau nur über JPG
-            # erfolgt und ein alleinstehendes RAW nicht bearbeitbar ist.
-            raw_path = files.get("raw")
-            if raw_path is not None:
-                unsupported.append(raw_path)
-                raw_count -= 1
-            continue
-
         raw_path = files.get("raw")
-        capture_dt, source = get_capture_datetime(jpg_path)
+
+        # Aufnahmezeit wird bevorzugt aus dem JPG gelesen (dort meist
+        # zuverlässiger befüllt); ohne JPG dient das RAW direkt als
+        # Quelle - exiftool liest EXIF-Zeitfelder auch aus CR2/CR3/ARW.
+        capture_dt, source = get_capture_datetime(jpg_path or raw_path)
 
         pair = ImagePair(
             stem=stem,

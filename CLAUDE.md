@@ -1,9 +1,11 @@
 # TwinTag
 
-GUI-Anwendung (PySide6) zum Sortieren, Taggen und Umbenennen von
-JPG+RAW-Fotopaaren. Ursprünglich für Eisenbahn-Trainspotting entstanden,
-aber komplett generisch: alle Bild-Attribute laufen über ein frei
-definierbares Tag-System, es gibt keine fest einprogrammierten Felder.
+GUI-Anwendung (PySide6) zum Sortieren, Taggen und Umbenennen von Fotos:
+JPG+RAW-Paare, einzelne JPGs und einzelne RAWs (ohne zugehöriges JPG)
+werden alle unterstützt. Ursprünglich für Eisenbahn-Trainspotting
+entstanden, aber komplett generisch: alle Bild-Attribute laufen über
+ein frei definierbares Tag-System, es gibt keine fest einprogrammierten
+Felder.
 
 Lies `twintag/README.md` für die vollständige Nutzerdokumentation
 (Funktionsumfang, Workflow, Datenbankschema). Diese Datei hier ist für
@@ -114,6 +116,11 @@ main.py
 1. `scanner.scan_folder()` liefert `List[ImagePair]` (Laufzeit-Modell,
    NICHT die DB-Klasse `Photo`). JPG+RAW werden über identischen
    Dateinamen (ohne Endung) gepaart, sortiert nach `capture_datetime`.
+   Ein `ImagePair` hat immer mindestens einen der beiden Pfade gesetzt,
+   nie beide `None` - ein RAW ohne JPG ist ein normales `ImagePair` mit
+   `jpg_path is None` (siehe `ImagePair.display_path`/`all_paths`),
+   nicht mehr "nicht unterstützt". Einzige Einschränkung: keine
+   Bildvorschau in `ImageViewer` (Qt kann CR2/CR3/ARW nicht rendern).
 2. `scanner.detect_existing_format()` erkennt Dateien im Zielformat
    `YYYYMMDD_ID(...)` (Regex) - relevant für `AlreadyFormattedDialog`
    und die Offset-Berechnung (siehe unten).
@@ -174,6 +181,16 @@ bei Schemaänderungen: immer eine Migration ergänzen, nie nur
 Tabellen: `tags`, `photos` (mit `original_*_path` UND `current_*_path`
 - letzteres wird erst nach dem Umbenennen befüllt), `photo_tags`.
 Gelöschte Fotos werden nie in die DB geschrieben.
+
+Alle `*_jpg_*`- und `*_raw_*`-Spalten in `photos` sind NULL-fähig (ein
+Foto kann nur aus einem RAW ohne JPG bestehen). Das ist der einzige
+bisherige Fall, in dem eine Migration keine reine `ALTER TABLE ADD
+COLUMN` war: SQLite kann eine `NOT NULL`-Beschränkung nicht per
+`ALTER TABLE` lockern, daher baut
+`Database._relax_photos_jpg_not_null()` die Tabelle bei Bedarf neu auf
+(rename → create → copy → drop, IDs bleiben erhalten). Für zukünftige
+Beschränkungsänderungen (nicht nur neue Spalten) dasselbe Muster
+verwenden.
 
 ## UI-Konventionen (theme.py)
 

@@ -40,11 +40,19 @@ class OverviewDialog(QDialog):
                 f"{len(scan_result.already_formatted_pairs)}<br>"
             )
 
+        raw_only_line = ""
+        if scan_result.raw_only_count:
+            raw_only_line = (
+                f"Davon nur RAW (ohne JPG, keine Bildvorschau): "
+                f"{scan_result.raw_only_count}<br>"
+            )
+
         text = (
             f"<b>Gefundene Dateien:</b><br><br>"
             f"JPG Dateien: {scan_result.jpg_count}<br>"
             f"RAW Dateien: {scan_result.raw_count}<br>"
-            f"Erkannte Paare: {scan_result.pair_count}<br>"
+            f"Erkannte Bilder: {scan_result.pair_count}<br>"
+            f"{raw_only_line}"
             f"Nicht unterstützte Dateien: {scan_result.unsupported_count}<br>"
             f"{already_formatted_line}<br>"
             f"Bearbeitung starten?"
@@ -141,9 +149,7 @@ class SummaryDialog(QDialog):
             lines.append(f"LÖSCHEN ({len(deleted_pairs)}):")
             lines.append("-" * 60)
             for pair in deleted_pairs:
-                names = pair.jpg_path.name
-                if pair.raw_path is not None:
-                    names += f" + {pair.raw_path.name}"
+                names = " + ".join(p.name for p in pair.all_paths)
                 lines.append(f"  {names}")
             lines.append("")
 
@@ -151,11 +157,9 @@ class SummaryDialog(QDialog):
             lines.append(f"UMBENENNEN ({len(kept_pairs)}):")
             lines.append("-" * 60)
             for pair in kept_pairs:
-                new_jpg = (pair.new_stem or "?") + pair.jpg_path.suffix
-                lines.append(f"  {pair.jpg_path.name}  ->  {new_jpg}")
-                if pair.raw_path is not None:
-                    new_raw = (pair.new_stem or "?") + pair.raw_path.suffix
-                    lines.append(f"  {pair.raw_path.name}  ->  {new_raw}")
+                for old_path in pair.all_paths:
+                    new_name = (pair.new_stem or "?") + old_path.suffix
+                    lines.append(f"  {old_path.name}  ->  {new_name}")
 
         if not lines:
             lines.append("Keine Änderungen.")
@@ -258,7 +262,8 @@ class AlreadyFormattedDialog(QDialog):
                 if pair.existing_date
                 else "?"
             )
-            label = f"{pair.jpg_path.name}  (Datum: {date_str}, ID: {pair.existing_id})"
+            names = " + ".join(p.name for p in pair.all_paths)
+            label = f"{names}  (Datum: {date_str}, ID: {pair.existing_id})"
             checkbox = QCheckBox(label)
             checkbox.setChecked(False)
             checkbox.toggled.connect(self._update_select_all_state)

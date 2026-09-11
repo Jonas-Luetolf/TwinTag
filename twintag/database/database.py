@@ -56,20 +56,24 @@ class Database:
             """
         )
 
+        # original_jpg_*/current_jpg_path sind NULL-fähig, da ein Foto
+        # auch nur aus einem RAW ohne zugehöriges JPG bestehen kann
+        # (siehe models.image_pair.ImagePair) - original_raw_name/-path
+        # sind es aus demselben Grund umgekehrt bereits seit jeher.
         cur.execute(
             """
             CREATE TABLE IF NOT EXISTS photos (
                 id                  INTEGER PRIMARY KEY AUTOINCREMENT,
 
-                original_jpg_name   TEXT NOT NULL,
+                original_jpg_name   TEXT,
                 original_raw_name   TEXT,
 
-                original_jpg_path   TEXT NOT NULL,
+                original_jpg_path   TEXT,
                 original_raw_path   TEXT,
 
                 new_filename        TEXT NOT NULL,
 
-                current_jpg_path    TEXT NOT NULL,
+                current_jpg_path    TEXT,
                 current_raw_path    TEXT,
 
                 capture_datetime    TEXT,
@@ -132,7 +136,109 @@ class Database:
                 "WHERE current_raw_path IS NULL"
             )
 
+        # Seit Unterstützung einzelner RAWs (ohne JPG) dürfen
+        # original_jpg_name/-path und current_jpg_path NULL sein. In
+        # Datenbanken, die mit einer älteren Version dieses Tools
+        # angelegt wurden, tragen diese Spalten noch die ursprüngliche
+        # NOT-NULL-Beschränkung aus _create_tables(). SQLite kann eine
+        # Spaltenbeschränkung nicht per ALTER TABLE lockern, daher wird
+        # die Tabelle in diesem Fall neu aufgebaut.
+        cur.execute("PRAGMA table_info(photos)")
+        jpg_not_null_columns = {
+            "original_jpg_name",
+            "original_jpg_path",
+            "current_jpg_path",
+        }
+        needs_rebuild = any(
+            row["name"] in jpg_not_null_columns and row["notnull"]
+            for row in cur.fetchall()
+        )
+        if needs_rebuild:
+            self._relax_photos_jpg_not_null()
+
         self._conn.commit()
+
+    def _relax_photos_jpg_not_null(self) -> None:
+        """
+        Baut die Tabelle `photos` neu auf, damit original_jpg_name,
+        original_jpg_path und current_jpg_path NULL sein dürfen (Fotos,
+        die nur aus einem RAW ohne JPG bestehen). Bestehende Zeilen
+        (inkl. ihrer IDs, wichtig wegen photo_tags.photo_id) werden 1:1
+        übernommen. Standard-SQLite-Migrationsmuster, da ALTER TABLE
+        keine Spaltenbeschränkungen ändern kann.
+
+        Wichtig: Die neue Tabelle wird unter einem TEMPORÄREN Namen
+        angelegt und erst am Ende auf "photos" umbenannt - NICHT
+        umgekehrt (alte Tabelle wegbenennen, neue "photos" nennen).
+        SQLite aktualisiert bei `ALTER TABLE x RENAME TO y` nämlich
+        NICHT zuverlässig die FOREIGN KEY-Definition in `photo_tags`
+        (die bliebe dann an den alten Namen gebunden und würde nach dem
+        anschließenden DROP auf eine nicht mehr existierende Tabelle
+        zeigen). So bleibt `photo_tags.photo_id REFERENCES photos (id)`
+        die ganze Zeit über gültig - nur der Inhalt von "photos" wird
+        ausgetauscht.
+        """
+        self._conn.commit()  # keine offene Transaktion für die folgende PRAGMA
+        self._conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            cur = self._conn.cursor()
+            cur.execute(
+                """
+                CREATE TABLE photos_raw_only_migration (
+                    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                    original_jpg_name   TEXT,
+                    original_raw_name   TEXT,
+
+                    original_jpg_path   TEXT,
+                    original_raw_path   TEXT,
+
+                    new_filename        TEXT NOT NULL,
+
+                    current_jpg_path    TEXT,
+                    current_raw_path    TEXT,
+
+                    capture_datetime    TEXT,
+
+                    created             TEXT NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO photos_raw_only_migration (
+                    id, original_jpg_name, original_raw_name,
+                    original_jpg_path, original_raw_path,
+                    new_filename, current_jpg_path, current_raw_path,
+                    capture_datetime, created
+                )
+                SELECT
+                    id, original_jpg_name, original_raw_name,
+                    original_jpg_path, original_raw_path,
+                    new_filename, current_jpg_path, current_raw_path,
+                    capture_datetime, created
+                FROM photos
+                """
+            )
+            cur.execute("DROP TABLE photos")
+            cur.execute(
+                "ALTER TABLE photos_raw_only_migration RENAME TO photos"
+            )
+            self._conn.commit()
+
+            # Sicherstellen, dass die FK-Definition in photo_tags weiterhin
+            # auf eine existierende Tabelle zeigt (siehe Docstring oben) -
+            # bricht die Migration hier laut, statt eine stillschweigend
+            # kaputte Fremdschlüsselbeziehung zu hinterlassen.
+            cur.execute("PRAGMA foreign_key_check(photo_tags)")
+            dangling = cur.fetchall()
+            if dangling:
+                raise sqlite3.IntegrityError(
+                    f"Migration von 'photos' hat photo_tags-Fremdschlüssel "
+                    f"beschädigt: {dangling!r}"
+                )
+        finally:
+            self._conn.execute("PRAGMA foreign_keys = ON")
 
     # ------------------------------------------------------------------ #
     # Tags (Definitionen + Werte pro Foto)

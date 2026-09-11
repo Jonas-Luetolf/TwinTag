@@ -43,12 +43,15 @@ def exiftool_available() -> bool:
     return _EXIFTOOL_AVAILABLE
 
 
-def _read_exif_datetime(jpg_path: Path) -> Optional[datetime]:
+def _read_exif_datetime(image_path: Path) -> Optional[datetime]:
     """
     Fragt exiftool nach den in _EXIF_DATE_TAGS gelisteten Zeitfeldern
     (in dieser Reihenfolge, ein einziger Aufruf) und gibt den ersten
     gültigen Treffer zurück. None, falls exiftool fehlt, fehlschlägt,
     oder keines der Felder eine gültige Zeit enthält.
+
+    Funktioniert für JPG genauso wie für RAW-Dateien (CR2/CR3/ARW) -
+    exiftool liest EXIF-Zeitfelder aus beiden Formaten.
     """
     if not exiftool_available():
         return None
@@ -59,7 +62,7 @@ def _read_exif_datetime(jpg_path: Path) -> Optional[datetime]:
                 *[f"-{tag}" for tag in _EXIF_DATE_TAGS],
                 "-s3",  # nur die reinen Werte ausgeben, ohne Feldnamen
                 "-d", "%Y-%m-%d %H:%M:%S",
-                str(jpg_path),
+                str(image_path),
             ],
             capture_output=True,
             text=True,
@@ -102,13 +105,13 @@ def _file_creation_datetime(path: Path) -> datetime:
         return datetime.fromtimestamp(stat.st_mtime)
 
 
-def get_capture_datetime(jpg_path: Path) -> Tuple[datetime, str]:
+def get_capture_datetime(image_path: Path) -> Tuple[datetime, str]:
     """
-    Ermittelt die Aufnahmezeit eines Bildes.
+    Ermittelt die Aufnahmezeit eines Bildes (JPG oder RAW).
 
     Rückgabe: (datetime, source) wobei source "exif" oder "filesystem" ist.
     """
-    exif_dt = _read_exif_datetime(jpg_path)
+    exif_dt = _read_exif_datetime(image_path)
     if exif_dt is not None:
         return exif_dt, "exif"
-    return _file_creation_datetime(jpg_path), "filesystem"
+    return _file_creation_datetime(image_path), "filesystem"

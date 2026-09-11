@@ -2,7 +2,8 @@
 
 Eine plattformunabhängige (Windows / Linux / macOS) GUI-Anwendung zum
 Sortieren, Bewerten, Taggen und Umbenennen von Fotos. Verwaltet JPG- und
-RAW-Dateien (Canon CR2/CR3, Sony ARW) gemeinsam als Paare.
+RAW-Dateien (Canon CR2/CR3, Sony ARW) als Paare - JPG+RAW gemeinsam,
+aber auch einzelne JPGs oder einzelne RAWs ohne zugehöriges Gegenstück.
 
 TwinTag ist ursprünglich für Eisenbahn-Trainspotting-Fotos entstanden,
 ist aber **komplett generisch aufgebaut**: Es gibt keine fest
@@ -20,7 +21,12 @@ Foto-Kategorien einsetzen (Vogelbeobachtung, Autos, Flugzeuge, ...).
   sodass mehrere Ordner nacheinander importiert werden können.
 - Import eines Ordners (optional inkl. Unterordner) mit automatischer
   Zuordnung von JPG- und RAW-Dateien über den identischen Dateinamen.
-- Anzeige der JPGs mit Aufnahmezeit (aus EXIF, sonst Dateisystem-Fallback).
+  Einzelne JPGs und einzelne RAWs (ohne Gegenstück) werden ebenfalls
+  unterstützt - für ein RAW ohne JPG gibt es allerdings keine
+  Bildvorschau (die Bearbeitung selbst funktioniert trotzdem normal).
+- Anzeige der JPGs mit Aufnahmezeit (aus EXIF, sonst Dateisystem-Fallback;
+  bei einem RAW ohne JPG wird die Aufnahmezeit direkt aus dessen EXIF-
+  Daten gelesen).
 - Beliebig viele frei definierte **Tags** pro Bild, jeweils als
   **Pflicht** oder **optional** festgelegt (siehe Abschnitt "Tags"
   unten) - inkl. Autovervollständigung aus bereits verwendeten Werten
@@ -336,8 +342,10 @@ Gelöschte Bilder werden **nicht** in der Datenbank gespeichert.
 
 - Keine Suche, Statistik- oder Kartenansicht (durch das Datenbankschema
   aber für spätere Erweiterungen vorbereitet).
-- RAW-Dateien ohne zugehöriges JPG können nicht angezeigt/bearbeitet
-  werden und werden beim Scan als nicht unterstützt gezählt.
+- RAW-Dateien ohne zugehöriges JPG werden getaggt/umbenannt/gelöscht wie
+  jedes andere Bild, können aber nicht als Bildvorschau angezeigt
+  werden (Qt kann Kamera-RAW-Formate nicht direkt rendern) - statt der
+  Vorschau erscheint ein Hinweistext mit dem Dateinamen.
 - Unter Linux gibt es kein zuverlässiges Dateierstellungsdatum im
   Dateisystem; als Fallback wird dort die letzte Änderungszeit verwendet.
 - Tags können aktuell nur beim Erstellen der Datenbank angelegt werden

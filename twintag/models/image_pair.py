@@ -1,5 +1,5 @@
 """
-Laufzeit-Datenmodell für ein Bildpaar (JPG + optionales RAW).
+Laufzeit-Datenmodell für ein Bild (JPG, RAW, oder JPG+RAW-Paar).
 
 Dieses Modell wird während der gesamten Bearbeitung im Speicher gehalten.
 Erst am Ende (nach Bestätigung durch den Benutzer) werden daraus
@@ -17,15 +17,21 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 
 @dataclass
 class ImagePair:
-    """Repräsentiert ein zusammengehöriges JPG+RAW Paar (RAW optional)."""
+    """
+    Repräsentiert eine über den Dateinamen zusammengehörige Datei-Gruppe:
+    JPG+RAW-Paar, einzelnes JPG oder einzelnes RAW. Mindestens einer der
+    beiden Pfade ist gesetzt - welcher, entscheidet der Scanner
+    (scanner.scan_folder()) anhand der im Ordner tatsächlich vorhandenen
+    Dateien.
+    """
 
-    stem: str                      # Dateiname ohne Endung, z.B. "IMG_1234"
-    jpg_path: Path                 # Pfad zur JPG-Datei (immer vorhanden)
+    stem: str                        # Dateiname ohne Endung, z.B. "IMG_1234"
+    jpg_path: Optional[Path] = None  # Pfad zur JPG-Datei, falls vorhanden
     raw_path: Optional[Path] = None  # Pfad zur RAW-Datei, falls vorhanden
 
     # Aufnahmezeit-Informationen
@@ -62,6 +68,24 @@ class ImagePair:
     @property
     def has_raw(self) -> bool:
         return self.raw_path is not None
+
+    @property
+    def has_jpg(self) -> bool:
+        return self.jpg_path is not None
+
+    @property
+    def all_paths(self) -> List[Path]:
+        """Alle tatsächlich vorhandenen Dateipfade (JPG und/oder RAW)."""
+        return [p for p in (self.jpg_path, self.raw_path) if p is not None]
+
+    @property
+    def display_path(self) -> Path:
+        """
+        Pfad, der für Vorschau/Anzeige-Zwecke herangezogen wird: das JPG,
+        falls vorhanden, sonst das RAW (bei einem RAW-Alleingang gibt es
+        keine Bild-Vorschau, siehe gui.image_viewer.ImageViewer.load_pair).
+        """
+        return self.jpg_path if self.jpg_path is not None else self.raw_path
 
     @property
     def capture_date(self):

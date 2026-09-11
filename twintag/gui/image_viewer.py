@@ -1,6 +1,7 @@
 """
-Widget zur Anzeige eines einzelnen Bildes (immer die JPG-Datei) sowie
-der zugehörigen Eingabefelder.
+Widget zur Anzeige eines einzelnen Bildes (die JPG-Datei, falls
+vorhanden - bei einem RAW-Alleingang gibt es keine Bild-Vorschau, siehe
+ImageViewer.load_pair) sowie der zugehörigen Eingabefelder.
 
 Es gibt keine fest einprogrammierten Felder mehr - für jeden in der
 Datenbank definierten Tag (siehe database.models.TagDefinition) wird
@@ -214,19 +215,30 @@ class ImageViewer(QWidget):
         """Zeigt das übergebene Bildpaar in der GUI an."""
         self._current_pair = pair
 
-        pixmap = QPixmap(str(pair.jpg_path))
-        if pixmap.isNull():
-            self.image_label.setText(f"Bild konnte nicht geladen werden:\n{pair.jpg_path.name}")
+        if pair.jpg_path is None:
+            # RAW-Alleingang: Qt kann Kamera-RAW-Formate (CR2/CR3/ARW)
+            # nicht direkt rendern, daher nur ein Hinweistext statt
+            # einer Vorschau. Taggen/Umbenennen funktioniert trotzdem.
             self.image_label.setPixmap(QPixmap())
-        else:
-            scaled = pixmap.scaled(
-                self.image_label.size(),
-                Qt.KeepAspectRatio,
-                Qt.SmoothTransformation,
+            self.image_label.setText(
+                f"Keine Vorschau verfügbar (RAW ohne JPG):\n{pair.raw_path.name}"
             )
-            self.image_label.setPixmap(scaled)
+        else:
+            pixmap = QPixmap(str(pair.jpg_path))
+            if pixmap.isNull():
+                self.image_label.setText(
+                    f"Bild konnte nicht geladen werden:\n{pair.jpg_path.name}"
+                )
+                self.image_label.setPixmap(QPixmap())
+            else:
+                scaled = pixmap.scaled(
+                    self.image_label.size(),
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation,
+                )
+                self.image_label.setPixmap(scaled)
 
-        self.filename_label.setText(pair.jpg_path.name)
+        self.filename_label.setText(" + ".join(p.name for p in pair.all_paths))
         if pair.capture_datetime is not None:
             self.capture_time_label.setText(
                 pair.capture_datetime.strftime("%Y-%m-%d %H:%M:%S")

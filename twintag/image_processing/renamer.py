@@ -10,7 +10,8 @@ Führt den finalen Verarbeitungsschritt aus:
    werden komplett weggelassen (kein Platzhalter). Pflicht-Tags werden
    automatisch aufgenommen, optionale Tags nur, wenn der Benutzer das
    für den jeweiligen Tag-Typ freigegeben hat.
-4. Dateien auf der Festplatte umbenennen (JPG + RAW gemeinsam)
+4. Dateien auf der Festplatte umbenennen (JPG und/oder RAW gemeinsam,
+   je nachdem, was für dieses Paar tatsächlich vorhanden ist)
 
 Die Reihenfolge ist bewusst so gewählt, dass die ID erst NACH dem
 Löschen vergeben wird (siehe Spezifikation).
@@ -159,9 +160,10 @@ def rename_pairs_on_disk(pairs: List[ImagePair]) -> None:
         if pair.new_stem is None:
             raise ValueError(f"Keine neue ID für Paar {pair.stem} vergeben.")
 
-        new_jpg_path = pair.jpg_path.with_name(pair.new_stem + pair.jpg_path.suffix)
-        pair.jpg_path.rename(new_jpg_path)
-        pair.jpg_path = new_jpg_path
+        if pair.jpg_path is not None:
+            new_jpg_path = pair.jpg_path.with_name(pair.new_stem + pair.jpg_path.suffix)
+            pair.jpg_path.rename(new_jpg_path)
+            pair.jpg_path = new_jpg_path
 
         if pair.raw_path is not None:
             new_raw_path = pair.raw_path.with_name(
