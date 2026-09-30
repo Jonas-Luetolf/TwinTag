@@ -124,48 +124,77 @@ def _read_exif_datetimes_batch(image_paths: List[Path]) -> Dict[Path, datetime]:
 
     for start in range(0, len(image_paths), _BATCH_CHUNK_SIZE):
         chunk = image_paths[start : start + _BATCH_CHUNK_SIZE]
-        try:
-            result = subprocess.run(
-                [
-                    "exiftool",
-                    "-j",
-                    *[f"-{tag}" for tag in _EXIF_DATE_TAGS],
-                    "-d", "%Y-%m-%d %H:%M:%S",
-                    *[str(p) for p in chunk],
-                ],
-                capture_output=True,
-                text=True,
-                timeout=60,
-                check=False,
-            )
-        except (subprocess.SubprocessError, OSError):
-            continue
-
-        try:
-            entries = json.loads(result.stdout)
-        except ValueError:
-            continue
-
-        entries_by_source = {
-            entry.get("SourceFile"): entry
-            for entry in entries
-            if isinstance(entry, dict)
-        }
-        for path in chunk:
-            entry = entries_by_source.get(str(path))
-            if entry is None:
-                continue
-            for tag in _EXIF_DATE_TAGS:
-                value = entry.get(tag)
-                if not value or value in _INVALID_EXIF_VALUES:
-                    continue
-                try:
-                    results[path] = datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
-                    break
-                except ValueError:
-                    continue
+        _read_exif_datetimes_chunk(chunk, results)
 
     return results
+
+
+def _read_exif_datetimes_chunk(chunk: List[Path], results: Dict[Path, datetime]) -> None:
+    """
+    Verarbeitet eine einzelne Charge für _read_exif_datetimes_batch.
+
+    Schlägt der exiftool-Aufruf für die ganze Charge fehl (Timeout, zu
+    lange Kommandozeile, ungültige Ausgabe - z.B. weil eine einzelne
+    RAW-Datei auf einem langsamen Medium liegt oder beschädigt ist), wird
+    NICHT die gesamte Charge auf den Dateisystem-Fallback zurückgeworfen
+    (das war ein echter Bug: bei vielen Bildern kippte dann die komplette
+    Charge inkl. aller intakten Dateien auf "Dateisystem-Fallback"),
+    sondern die Charge halbiert und rekursiv erneut versucht, bis nur
+    noch die tatsächlich problematische(n) Datei(en) übrig bleiben.
+    """
+    if not chunk:
+        return
+
+    # Timeout skaliert mit der Chargengröße statt eines fixen Werts -
+    # große RAW-Dateien (mehrere zehn MB) oder langsame Medien (SD-Karte,
+    # Netzlaufwerk) brauchen bei 200 Dateien pro Charge spürbar länger
+    # als bei den paar Testbildern, mit denen ein fixes Timeout bemessen
+    # würde.
+    timeout = max(15, 2 * len(chunk))
+    try:
+        result = subprocess.run(
+            [
+                "exiftool",
+                "-j",
+                *[f"-{tag}" for tag in _EXIF_DATE_TAGS],
+                "-d", "%Y-%m-%d %H:%M:%S",
+                *[str(p) for p in chunk],
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        entries = json.loads(result.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        if len(chunk) == 1:
+            # Einzelne Datei lässt sich nicht lesen - für diese eine
+            # greift in get_capture_datetimes_batch() der
+            # Dateisystem-Fallback, alle anderen sind davon unberührt.
+            return
+        mid = len(chunk) // 2
+        _read_exif_datetimes_chunk(chunk[:mid], results)
+        _read_exif_datetimes_chunk(chunk[mid:], results)
+        return
+
+    entries_by_source = {
+        entry.get("SourceFile"): entry
+        for entry in entries
+        if isinstance(entry, dict)
+    }
+    for path in chunk:
+        entry = entries_by_source.get(str(path))
+        if entry is None:
+            continue
+        for tag in _EXIF_DATE_TAGS:
+            value = entry.get(tag)
+            if not value or value in _INVALID_EXIF_VALUES:
+                continue
+            try:
+                results[path] = datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
+                break
+            except ValueError:
+                continue
 
 
 def _file_creation_datetime(path: Path) -> datetime:
