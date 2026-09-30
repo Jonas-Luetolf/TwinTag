@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from twintag.image_processing.exif_reader import get_capture_datetime
+from twintag.image_processing.exif_reader import get_capture_datetimes_batch
 from twintag.models.image_pair import ImagePair
 
 JPG_EXTENSIONS = {".jpg", ".jpeg"}
@@ -121,15 +121,20 @@ def scan_folder(folder: Path, recursive: bool = False) -> ScanResult:
         else:
             unsupported.append(path)
 
+    # Aufnahmezeit wird bevorzugt aus dem JPG gelesen (dort meist
+    # zuverlässiger befüllt); ohne JPG dient das RAW direkt als Quelle -
+    # exiftool liest EXIF-Zeitfelder auch aus CR2/CR3/ARW. Alle Dateien
+    # werden in einem Rutsch (statt einem exiftool-Aufruf pro Bild)
+    # abgefragt - bei größeren Ordnern war das sonst der dominante
+    # Zeitfaktor beim Scannen.
+    primary_paths = [files.get("jpg") or files.get("raw") for files in groups.values()]
+    capture_info = get_capture_datetimes_batch(primary_paths)
+
     pairs: List[ImagePair] = []
     for (parent, stem), files in groups.items():
         jpg_path = files.get("jpg")
         raw_path = files.get("raw")
-
-        # Aufnahmezeit wird bevorzugt aus dem JPG gelesen (dort meist
-        # zuverlässiger befüllt); ohne JPG dient das RAW direkt als
-        # Quelle - exiftool liest EXIF-Zeitfelder auch aus CR2/CR3/ARW.
-        capture_dt, source = get_capture_datetime(jpg_path or raw_path)
+        capture_dt, source = capture_info[jpg_path or raw_path]
 
         pair = ImagePair(
             stem=stem,

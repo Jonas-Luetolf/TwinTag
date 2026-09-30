@@ -15,11 +15,12 @@ Die Zeit wird ausschließlich für Sortierung und Datumsbestimmung benutzt.
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 # Reihenfolge, in der EXIF-Zeitfelder probiert werden. DateTimeOriginal
 # ist der eigentliche Aufnahmezeitpunkt (Kameraauslösung) und hat daher
@@ -48,6 +49,14 @@ _JPEG_MAGIC = b"\xff\xd8"
 
 # Wird einmalig ermittelt, ob exiftool überhaupt verfügbar ist.
 _EXIFTOOL_AVAILABLE: Optional[bool] = None
+
+# Anzahl Dateien pro exiftool-Aufruf beim Batch-Lesen (siehe
+# _read_exif_datetimes_batch). Ein Prozessstart kostet auf jeder
+# Plattform mehrere zehn Millisekunden - bei einem Aufruf pro Bild macht
+# sich das bei ein paar hundert Bildern (typischer Import-Ordner) massiv
+# bemerkbar. Die Chunk-Größe begrenzt nur die Kommandozeilenlänge, nicht
+# den Speicher (exiftool verarbeitet die Dateien einer Charge nacheinander).
+_BATCH_CHUNK_SIZE = 200
 
 
 def exiftool_available() -> bool:
@@ -99,6 +108,64 @@ def _read_exif_datetime(image_path: Path) -> Optional[datetime]:
         except ValueError:
             continue
     return None
+
+
+def _read_exif_datetimes_batch(image_paths: List[Path]) -> Dict[Path, datetime]:
+    """
+    Wie _read_exif_datetime, aber für mehrere Dateien in einem einzigen
+    exiftool-Aufruf (JSON-Ausgabe über -j, damit jede Datei zweifelsfrei
+    über ihren eigenen "SourceFile"-Eintrag wiedergefunden wird statt
+    über Positions-/Trennzeilen-Annahmen). Dateien ohne gültigen
+    Zeitwert fehlen im Rückgabe-Dict.
+    """
+    results: Dict[Path, datetime] = {}
+    if not exiftool_available():
+        return results
+
+    for start in range(0, len(image_paths), _BATCH_CHUNK_SIZE):
+        chunk = image_paths[start : start + _BATCH_CHUNK_SIZE]
+        try:
+            result = subprocess.run(
+                [
+                    "exiftool",
+                    "-j",
+                    *[f"-{tag}" for tag in _EXIF_DATE_TAGS],
+                    "-d", "%Y-%m-%d %H:%M:%S",
+                    *[str(p) for p in chunk],
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        except (subprocess.SubprocessError, OSError):
+            continue
+
+        try:
+            entries = json.loads(result.stdout)
+        except ValueError:
+            continue
+
+        entries_by_source = {
+            entry.get("SourceFile"): entry
+            for entry in entries
+            if isinstance(entry, dict)
+        }
+        for path in chunk:
+            entry = entries_by_source.get(str(path))
+            if entry is None:
+                continue
+            for tag in _EXIF_DATE_TAGS:
+                value = entry.get(tag)
+                if not value or value in _INVALID_EXIF_VALUES:
+                    continue
+                try:
+                    results[path] = datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
+                    break
+                except ValueError:
+                    continue
+
+    return results
 
 
 def _file_creation_datetime(path: Path) -> datetime:
@@ -159,3 +226,27 @@ def get_capture_datetime(image_path: Path) -> Tuple[datetime, str]:
     if exif_dt is not None:
         return exif_dt, "exif"
     return _file_creation_datetime(image_path), "filesystem"
+
+
+def get_capture_datetimes_batch(
+    image_paths: List[Path],
+) -> Dict[Path, Tuple[datetime, str]]:
+    """
+    Wie get_capture_datetime, aber für mehrere Bilder auf einmal - liest
+    die EXIF-Zeit aller Dateien mit möglichst wenigen exiftool-Aufrufen
+    (siehe _read_exif_datetimes_batch), statt pro Bild einen eigenen
+    exiftool-Prozess zu starten. Wichtig beim Scan größerer Ordner
+    (mehrere hundert Bilder), wo der Prozessstart-Overhead sonst dominiert.
+
+    Rückgabe: dict image_path -> (datetime, source). Für jeden übergebenen
+    Pfad ist garantiert ein Eintrag vorhanden (Fallback Dateisystem-Datum).
+    """
+    exif_results = _read_exif_datetimes_batch(image_paths)
+    return {
+        path: (
+            (exif_results[path], "exif")
+            if path in exif_results
+            else (_file_creation_datetime(path), "filesystem")
+        )
+        for path in image_paths
+    }
