@@ -264,26 +264,6 @@ class ImageViewer(QWidget):
 
         self.filename_label.setText(" + ".join(p.name for p in pair.all_paths))
 
-    @staticmethod
-    def _load_full_pixmap(pair: ImagePair) -> Optional[QPixmap]:
-        """
-        Lädt das unskalierte Vorschaubild für `pair`: das JPG, falls
-        vorhanden, sonst das in der RAW-Datei eingebettete
-        Kamera-Vorschaubild (siehe exif_reader.extract_embedded_preview -
-        wird nur im Speicher gehalten, nie auf die Festplatte
-        geschrieben). None, falls nichts davon geklappt hat.
-        """
-        if pair.jpg_path is not None:
-            pixmap = QPixmap(str(pair.jpg_path))
-            return pixmap if not pixmap.isNull() else None
-
-        preview_bytes = extract_embedded_preview(pair.raw_path)
-        if preview_bytes is None:
-            return None
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(preview_bytes):
-            return None
-        return pixmap
         if pair.capture_datetime is not None:
             self.capture_time_label.setText(
                 pair.capture_datetime.strftime("%Y-%m-%d %H:%M:%S")
@@ -305,6 +285,27 @@ class ImageViewer(QWidget):
             field_widget.blockSignals(True)
             field_widget.setText(pair.tag_values.get(tag_def.name, ""))
             field_widget.blockSignals(False)
+
+    @staticmethod
+    def _load_full_pixmap(pair: ImagePair) -> Optional[QPixmap]:
+        """
+        Lädt das unskalierte Vorschaubild für `pair`: das JPG, falls
+        vorhanden, sonst das in der RAW-Datei eingebettete
+        Kamera-Vorschaubild (siehe exif_reader.extract_embedded_preview -
+        wird nur im Speicher gehalten, nie auf die Festplatte
+        geschrieben). None, falls nichts davon geklappt hat.
+        """
+        if pair.jpg_path is not None:
+            pixmap = QPixmap(str(pair.jpg_path))
+            return pixmap if not pixmap.isNull() else None
+
+        preview_bytes = extract_embedded_preview(pair.raw_path)
+        if preview_bytes is None:
+            return None
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(preview_bytes):
+            return None
+        return pixmap
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt-Namenskonvention)
         super().resizeEvent(event)
