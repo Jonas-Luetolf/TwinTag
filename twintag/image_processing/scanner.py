@@ -15,6 +15,17 @@ Zielformat `YYYYMMDD_ID(...)` entspricht (also vermutlich von einem
 früheren Lauf dieses Tools stammen). Diese werden separat markiert, damit
 der Benutzer vor der Bearbeitung entscheiden kann, ob sie erneut getaggt
 oder unverändert übersprungen werden sollen (siehe gui.dialogs.AlreadyFormattedDialog).
+
+Die EXIF-Aufnahmezeit wird hier BEWUSST NICHT gelesen - das würde pro
+Bild einen eigenen exiftool-Prozessstart bedeuten und bei ein paar
+hundert Bildern in einem Importordner spürbar lange dauern, bevor der
+Benutzer überhaupt mit dem Taggen anfangen kann. Stattdessen wird die
+Aufnahmezeit erst bei Bedarf nachgeladen (siehe
+models.image_pair.ImagePair.ensure_capture_datetime, aufgerufen beim
+Anzeigen eines Bildes bzw. spätestens bei der finalen ID-Vergabe in
+renamer.assign_ids_and_new_names - ID und Dateiname werden ohnehin erst
+am Ende der Bearbeitung bestimmt). Die Reihenfolge hier ist deshalb
+schlicht alphabetisch nach Dateiname.
 """
 
 from __future__ import annotations
@@ -25,7 +36,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from twintag.image_processing.exif_reader import get_capture_datetimes_batch
 from twintag.models.image_pair import ImagePair
 
 JPG_EXTENSIONS = {".jpg", ".jpeg"}
@@ -121,27 +131,18 @@ def scan_folder(folder: Path, recursive: bool = False) -> ScanResult:
         else:
             unsupported.append(path)
 
-    # Aufnahmezeit wird bevorzugt aus dem JPG gelesen (dort meist
-    # zuverlässiger befüllt); ohne JPG dient das RAW direkt als Quelle -
-    # exiftool liest EXIF-Zeitfelder auch aus CR2/CR3/ARW. Alle Dateien
-    # werden in einem Rutsch (statt einem exiftool-Aufruf pro Bild)
-    # abgefragt - bei größeren Ordnern war das sonst der dominante
-    # Zeitfaktor beim Scannen.
-    primary_paths = [files.get("jpg") or files.get("raw") for files in groups.values()]
-    capture_info = get_capture_datetimes_batch(primary_paths)
-
     pairs: List[ImagePair] = []
     for (parent, stem), files in groups.items():
         jpg_path = files.get("jpg")
         raw_path = files.get("raw")
-        capture_dt, source = capture_info[jpg_path or raw_path]
 
+        # Aufnahmezeit wird NICHT hier gelesen, siehe Modul-Docstring -
+        # pair.capture_datetime bleibt vorerst None und wird erst bei
+        # Bedarf nachgeladen.
         pair = ImagePair(
             stem=stem,
             jpg_path=jpg_path,
             raw_path=raw_path,
-            capture_datetime=capture_dt,
-            capture_time_source=source,
         )
 
         existing = detect_existing_format(stem)
@@ -151,8 +152,9 @@ def scan_folder(folder: Path, recursive: bool = False) -> ScanResult:
 
         pairs.append(pair)
 
-    # Chronologisch sortieren für eine sinnvolle Standard-Bearbeitungsreihenfolge
-    pairs.sort(key=lambda p: (p.capture_datetime, p.stem))
+    # Ohne bekannte Aufnahmezeit bleibt nur der Dateiname als sinnvolles
+    # Sortierkriterium für die Standard-Bearbeitungsreihenfolge.
+    pairs.sort(key=lambda p: p.stem)
 
     return ScanResult(
         pairs=pairs,

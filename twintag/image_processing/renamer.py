@@ -120,6 +120,13 @@ def assign_ids_and_new_names(
     date_offsets = date_offsets or {}
     by_date: dict = defaultdict(list)
     for pair in pairs:
+        # Sicherheitsnetz: normalerweise ist die Aufnahmezeit an dieser
+        # Stelle schon bekannt, weil jedes Bild beim Taggen angezeigt und
+        # dabei nachgeladen wurde (siehe ImagePair.ensure_capture_datetime).
+        # Für Paare, die das aus irgendeinem Grund übersprungen haben,
+        # wird hier - spätestens - nachgeladen, da ID und Dateiname ohnehin
+        # erst an dieser Stelle endgültig bestimmt werden.
+        pair.ensure_capture_datetime()
         by_date[pair.capture_date].append(pair)
 
     for date, day_pairs in by_date.items():

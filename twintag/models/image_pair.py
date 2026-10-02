@@ -19,6 +19,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from twintag.image_processing.exif_reader import get_capture_datetime
+
 
 @dataclass
 class ImagePair:
@@ -93,6 +95,29 @@ class ImagePair:
         if self.capture_datetime is None:
             return None
         return self.capture_datetime.date()
+
+    def ensure_capture_datetime(self) -> None:
+        """
+        Lädt die Aufnahmezeit nach, falls sie noch nicht bekannt ist, und
+        cacht sie auf dem Paar (danach ein reiner Attributzugriff, kein
+        erneuter exiftool-Aufruf).
+
+        scanner.scan_folder() liest die Aufnahmezeit bewusst NICHT beim
+        Scan (ein exiftool-Prozessstart pro Bild war bei ein paar hundert
+        Bildern spürbar langsam, bevor der Benutzer überhaupt anfangen
+        konnte zu taggen). Stattdessen wird hier lazy nachgeladen: einmal
+        beim Anzeigen eines Bildes (gui.image_viewer.ImageViewer.load_pair)
+        und als Sicherheitsnetz für alle noch nicht angezeigten Paare in
+        renamer.assign_ids_and_new_names() - dort wird die Aufnahmezeit
+        für die Gruppierung/Sortierung pro Tag ohnehin zwingend gebraucht,
+        und ID sowie Dateiname werden erst an dieser Stelle, am Ende der
+        gesamten Bearbeitung, bestimmt.
+        """
+        if self.capture_datetime is not None:
+            return
+        self.capture_datetime, self.capture_time_source = get_capture_datetime(
+            self.display_path
+        )
 
     def missing_required_tags(self, required_tag_names: list[str]) -> list[str]:
         """Gibt die Namen aller Pflicht-Tags zurück, die (noch) leer sind."""

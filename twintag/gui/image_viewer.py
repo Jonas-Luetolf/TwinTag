@@ -264,6 +264,11 @@ class ImageViewer(QWidget):
 
         self.filename_label.setText(" + ".join(p.name for p in pair.all_paths))
 
+        # Wird lazy nachgeladen (siehe ImagePair.ensure_capture_datetime) -
+        # beim Scan bewusst übersprungen, um bei vielen Bildern nicht auf
+        # hunderte exiftool-Aufrufe warten zu müssen, bevor überhaupt das
+        # erste Bild angezeigt wird.
+        pair.ensure_capture_datetime()
         if pair.capture_datetime is not None:
             self.capture_time_label.setText(
                 pair.capture_datetime.strftime("%Y-%m-%d %H:%M:%S")
