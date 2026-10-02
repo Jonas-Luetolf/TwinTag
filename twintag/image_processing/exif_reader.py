@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Tuple
@@ -48,6 +49,16 @@ _JPEG_MAGIC = b"\xff\xd8"
 
 # Wird einmalig ermittelt, ob exiftool überhaupt verfügbar ist.
 _EXIFTOOL_AVAILABLE: Optional[bool] = None
+
+# Unter Windows ist exiftool.exe eine Konsolenanwendung - ohne
+# CREATE_NO_WINDOW blitzt bei jedem Aufruf kurz ein eigenes
+# Konsolenfenster auf, weil TwinTag selbst keine eigene Konsole hat
+# (PyInstaller-Build mit console=False). Auf anderen Plattformen gibt
+# es das Flag nicht, daher steht der Zugriff in einem reinen
+# Windows-Zweig.
+_SUBPROCESS_KWARGS: dict = {}
+if sys.platform == "win32":
+    _SUBPROCESS_KWARGS["creationflags"] = subprocess.CREATE_NO_WINDOW
 
 
 def exiftool_available() -> bool:
@@ -83,6 +94,7 @@ def _read_exif_datetime(image_path: Path) -> Optional[datetime]:
             text=True,
             timeout=15,
             check=False,
+            **_SUBPROCESS_KWARGS,
         )
     except (subprocess.SubprocessError, OSError):
         return None
@@ -141,6 +153,7 @@ def extract_embedded_preview(raw_path: Path) -> Optional[bytes]:
                 capture_output=True,
                 timeout=15,
                 check=False,
+                **_SUBPROCESS_KWARGS,
             )
         except (subprocess.SubprocessError, OSError):
             return None
