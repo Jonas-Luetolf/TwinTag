@@ -1,15 +1,13 @@
 """
-Laufzeit-Datenmodell für ein Bild (JPG, RAW, oder JPG+RAW-Paar).
+Runtime model for one image (JPG, RAW, or a JPG+RAW pair).
 
-Dieses Modell wird während der gesamten Bearbeitung im Speicher gehalten.
-Erst am Ende (nach Bestätigung durch den Benutzer) werden daraus
-Datenbank-Einträge (siehe database.models.Photo/PhotoTag) und tatsächliche
-Datei-Umbenennungen erzeugt.
+Held in memory for the whole editing session. Only after user
+confirmation does it turn into DB rows (database.models.Photo/PhotoTag)
+and actual file renames.
 
-Es gibt keine fest einprogrammierten Bild-Attribute mehr (wie früher
-"Loktyp"/"Loknummer") - alle Attribute werden generisch über `tag_values`
-gehalten, passend zu den in der Datenbank definierten Tags (siehe
-database.models.TagDefinition).
+No hardcoded image attributes (like the old "Loktyp"/"Loknummer") -
+everything goes through `tag_values`, matching the tags defined in the
+database (see database.models.TagDefinition).
 """
 
 from __future__ import annotations
@@ -25,47 +23,39 @@ from twintag.image_processing.exif_reader import get_capture_datetime
 @dataclass
 class ImagePair:
     """
-    Repräsentiert eine über den Dateinamen zusammengehörige Datei-Gruppe:
-    JPG+RAW-Paar, einzelnes JPG oder einzelnes RAW. Mindestens einer der
-    beiden Pfade ist gesetzt - welcher, entscheidet der Scanner
-    (scanner.scan_folder()) anhand der im Ordner tatsächlich vorhandenen
-    Dateien.
+    A file group that shares a filename: JPG+RAW pair, lone JPG, or lone
+    RAW. At least one path is set - which one depends on what the
+    scanner (scanner.scan_folder()) found on disk.
     """
 
-    stem: str                        # Dateiname ohne Endung, z.B. "IMG_1234"
-    jpg_path: Optional[Path] = None  # Pfad zur JPG-Datei, falls vorhanden
-    raw_path: Optional[Path] = None  # Pfad zur RAW-Datei, falls vorhanden
+    stem: str                        # filename without extension, e.g. "IMG_1234"
+    jpg_path: Optional[Path] = None
+    raw_path: Optional[Path] = None
 
-    # Aufnahmezeit-Informationen
     capture_datetime: Optional[datetime] = None
-    capture_time_source: str = "unknown"  # "exif" oder "filesystem"
+    capture_time_source: str = "unknown"  # "exif" or "filesystem"
 
-    # Wird beim Scan gesetzt, falls der Dateiname bereits dem Zielformat
-    # YYYYMMDD_ID(...) entspricht (siehe scanner.detect_existing_format).
-    # existing_date/existing_id stammen dann direkt aus dem Dateinamen,
-    # nicht aus EXIF - so bleibt die bereits vergebene ID nachvollziehbar,
-    # auch wenn dieses Bild NICHT erneut getaggt wird.
+    # Set during scan if the filename already matches the target
+    # YYYYMMDD_ID(...) format (see scanner.detect_existing_format).
+    # existing_date/existing_id come from the filename, not EXIF, so the
+    # already-assigned ID stays known even if this file is skipped.
     already_formatted: bool = False
     existing_date: Optional[date] = None
     existing_id: Optional[int] = None
 
-    # Tag-Name -> eingegebener Wert. Enthält immer alle aktuell
-    # definierten Tags als Keys (auch mit leerem Wert), damit die
-    # Reihenfolge stabil der Definitionsreihenfolge in der DB entspricht.
+    # Tag name -> entered value. Always has all currently defined tags
+    # as keys (empty values included) so ordering matches the DB.
     tag_values: Dict[str, str] = field(default_factory=dict)
-    # Tag-Name -> soll der Wert (falls nicht leer) in den Dateinamen
-    # übernommen werden? Für Pflicht-Tags immer True (automatisch, keine
-    # Rückfrage). Für optionale Tags wird dies einmalig am Ende der
-    # Bearbeitung abgefragt.
+    # Tag name -> include this value in the filename? Always True for
+    # required tags. For optional tags, asked once at the end.
     tag_include_in_filename: Dict[str, bool] = field(default_factory=dict)
 
-    # Status-Flags
     marked_delete: bool = False
     edited: bool = False
 
-    # Wird erst nach der finalen ID-Vergabe gesetzt
+    # Set only after final ID assignment
     assigned_id: Optional[int] = None
-    new_stem: Optional[str] = None  # neuer Dateiname ohne Endung
+    new_stem: Optional[str] = None
 
     @property
     def has_raw(self) -> bool:
@@ -77,41 +67,31 @@ class ImagePair:
 
     @property
     def all_paths(self) -> List[Path]:
-        """Alle tatsächlich vorhandenen Dateipfade (JPG und/oder RAW)."""
+        """All paths that actually exist (JPG and/or RAW)."""
         return [p for p in (self.jpg_path, self.raw_path) if p is not None]
 
     @property
     def display_path(self) -> Path:
-        """
-        Pfad, der für Vorschau/Anzeige-Zwecke herangezogen wird: das JPG,
-        falls vorhanden, sonst das RAW (bei einem RAW-Alleingang gibt es
-        keine Bild-Vorschau, siehe gui.image_viewer.ImageViewer.load_pair).
-        """
+        """Path used for preview/display: JPG if present, else RAW."""
         return self.jpg_path if self.jpg_path is not None else self.raw_path
 
     @property
     def capture_date(self):
-        """Reines Datum (ohne Uhrzeit) für die Gruppierung pro Aufnahmetag."""
+        """Date only (no time), used to group images by capture day."""
         if self.capture_datetime is None:
             return None
         return self.capture_datetime.date()
 
     def ensure_capture_datetime(self) -> None:
         """
-        Lädt die Aufnahmezeit nach, falls sie noch nicht bekannt ist, und
-        cacht sie auf dem Paar (danach ein reiner Attributzugriff, kein
-        erneuter exiftool-Aufruf).
+        Loads and caches the capture time if not already known.
 
-        scanner.scan_folder() liest die Aufnahmezeit bewusst NICHT beim
-        Scan (ein exiftool-Prozessstart pro Bild war bei ein paar hundert
-        Bildern spürbar langsam, bevor der Benutzer überhaupt anfangen
-        konnte zu taggen). Stattdessen wird hier lazy nachgeladen: einmal
-        beim Anzeigen eines Bildes (gui.image_viewer.ImageViewer.load_pair)
-        und als Sicherheitsnetz für alle noch nicht angezeigten Paare in
-        renamer.assign_ids_and_new_names() - dort wird die Aufnahmezeit
-        für die Gruppierung/Sortierung pro Tag ohnehin zwingend gebraucht,
-        und ID sowie Dateiname werden erst an dieser Stelle, am Ende der
-        gesamten Bearbeitung, bestimmt.
+        scanner.scan_folder() skips this on purpose (one exiftool call
+        per image would be slow for large folders). Loaded lazily
+        instead: once when an image is shown (ImageViewer.load_pair),
+        and as a safety net in renamer.assign_ids_and_new_names() for
+        any pair that was never shown - IDs/filenames are only decided
+        there anyway.
         """
         if self.capture_datetime is not None:
             return
@@ -120,7 +100,7 @@ class ImagePair:
         )
 
     def missing_required_tags(self, required_tag_names: list[str]) -> list[str]:
-        """Gibt die Namen aller Pflicht-Tags zurück, die (noch) leer sind."""
+        """Names of required tags that are still empty."""
         return [
             name
             for name in required_tag_names
@@ -128,7 +108,7 @@ class ImagePair:
         ]
 
     def snapshot(self) -> dict:
-        """Erzeugt eine Kopie der editierbaren Felder für die Undo-Funktion."""
+        """Copy of the editable fields, for undo."""
         return {
             "tag_values": dict(self.tag_values),
             "tag_include_in_filename": dict(self.tag_include_in_filename),
@@ -137,7 +117,7 @@ class ImagePair:
         }
 
     def restore(self, snapshot: dict) -> None:
-        """Stellt editierbare Felder aus einem Snapshot wieder her (Undo)."""
+        """Restores editable fields from a snapshot (undo)."""
         self.tag_values = dict(snapshot["tag_values"])
         self.tag_include_in_filename = dict(snapshot["tag_include_in_filename"])
         self.marked_delete = snapshot["marked_delete"]

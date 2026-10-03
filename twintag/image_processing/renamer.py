@@ -1,20 +1,17 @@
 """
-Führt den finalen Verarbeitungsschritt aus:
+Runs the final processing step:
 
-1. Als gelöscht markierte Dateien entfernen
-2. IDs pro Aufnahmetag vergeben (Breite passt sich dynamisch der Anzahl
-   der Bilder an diesem Tag an)
-3. Neue Dateinamen bilden:
-   YYYYMMDD_ID[_PFLICHTTAG1][_PFLICHTTAG2...][_OPTIONALERTAG...]
-   in der Reihenfolge, in der die Tags definiert wurden. Leere Werte
-   werden komplett weggelassen (kein Platzhalter). Pflicht-Tags werden
-   automatisch aufgenommen, optionale Tags nur, wenn der Benutzer das
-   für den jeweiligen Tag-Typ freigegeben hat.
-4. Dateien auf der Festplatte umbenennen (JPG und/oder RAW gemeinsam,
-   je nachdem, was für dieses Paar tatsächlich vorhanden ist)
+1. Remove files marked for deletion
+2. Assign IDs per capture day (width adapts to how many images share
+   that day)
+3. Build new filenames:
+   YYYYMMDD_ID[_REQUIREDTAG1][_REQUIREDTAG2...][_OPTIONALTAG...]
+   in tag definition order. Empty values are skipped entirely (no
+   placeholder). Required tags are always included; optional tags only
+   if the user opted in for that tag type.
+4. Rename files on disk (JPG and/or RAW, whichever this pair has)
 
-Die Reihenfolge ist bewusst so gewählt, dass die ID erst NACH dem
-Löschen vergeben wird (siehe Spezifikation).
+IDs are assigned AFTER deletion on purpose (see spec).
 """
 
 from __future__ import annotations
@@ -27,13 +24,13 @@ from typing import Dict, List
 from twintag.database.models import TagDefinition
 from twintag.models.image_pair import ImagePair
 
-# Zeichen, die in Dateinamen auf allen unterstützten Plattformen
-# problematisch sind (Windows ist hier am restriktivsten).
+# Characters that are problematic in filenames on any supported
+# platform (Windows is the strictest).
 _INVALID_FILENAME_CHARS = re.compile(r'[\\/:*?"<>|]')
 
 
 def sanitize_filename_part(value: str) -> str:
-    """Entfernt/ersetzt Zeichen, die in Dateinamen nicht erlaubt sind."""
+    """Removes/replaces characters not allowed in filenames."""
     value = value.strip()
     value = _INVALID_FILENAME_CHARS.sub("_", value)
     value = value.replace(" ", "_")
@@ -42,9 +39,8 @@ def sanitize_filename_part(value: str) -> str:
 
 def delete_marked_pairs(pairs: List[ImagePair]) -> List[Path]:
     """
-    Löscht die Dateien aller als `marked_delete` markierten Paare
-    (JPG und RAW gemeinsam) und gibt die tatsächlich gelöschten Pfade
-    zurück (für Logging/Fehlerbehandlung).
+    Deletes the files of every pair marked `marked_delete` (JPG and RAW
+    together) and returns the paths actually deleted (for logging).
     """
     deleted: List[Path] = []
     for pair in pairs:
@@ -65,11 +61,11 @@ def validate_required_tags(
     pairs: List[ImagePair], tag_definitions: List[TagDefinition]
 ) -> List[tuple]:
     """
-    Prüft, ob für jedes Paar alle Pflicht-Tags ausgefüllt sind.
+    Checks that every pair has all required tags filled in.
 
-    Gibt eine Liste von (pair, [fehlende_tag_namen]) zurück - nur für
-    Paare, bei denen tatsächlich etwas fehlt. Eine leere Liste bedeutet:
-    alles vollständig ausgefüllt.
+    Returns a list of (pair, [missing_tag_names]) - only for pairs
+    with something actually missing. Empty list means everything is
+    complete.
     """
     required_names = [t.name for t in tag_definitions if t.required]
     if not required_names:
@@ -89,51 +85,45 @@ def assign_ids_and_new_names(
     date_offsets: Dict = None,
 ) -> None:
     """
-    Vergibt IDs getrennt pro Aufnahmetag und setzt pair.assigned_id sowie
-    pair.new_stem auf jedem Paar.
+    Assigns IDs per capture day and sets pair.assigned_id and
+    pair.new_stem on each pair.
 
-    `date_offsets` (optional): {datum: höchste_bereits_vergebene_id}.
-    Wird ein Datum hier gefunden (z.B. weil im selben Ordner Dateien
-    liegen, die bereits im Zielformat benannt sind und NICHT erneut
-    getaggt werden sollen), beginnt die ID-Vergabe für dieses Datum erst
-    NACH dieser Zahl, statt bei 1 - so entstehen keine ID-Kollisionen mit
-    bereits vorhandenen Dateien desselben Aufnahmetags.
+    `date_offsets` (optional): {date: highest_already_assigned_id}.
+    If a date is found here (e.g. because the folder has files already
+    in the target format that are NOT being re-tagged), ID assignment
+    for that date starts after this number instead of at 1 - avoiding
+    collisions with existing files of the same capture day.
 
-    Die Anzahl führender Nullen wird dynamisch so gewählt, dass alle IDs
-    innerhalb desselben Aufnahmetags gleich lang sind, unter
-    Berücksichtigung des höchsten tatsächlich vergebenen ID-Werts
-    (also inkl. eines eventuellen Offsets).
+    Leading-zero width is chosen dynamically so all IDs for a given day
+    are the same length, accounting for the highest ID actually
+    assigned (including any offset).
 
-    Tag-Werte werden nur dann in den Dateinamen aufgenommen, wenn sie
-    tatsächlich einen Wert haben (kein Platzhalter für leere Felder).
-    Pflicht-Tags (tag_definitions[i].required) werden automatisch
-    aufgenommen. Optionale Tags werden nur aufgenommen, wenn
-    pair.tag_include_in_filename[name] True ist (wird einmalig am Ende
-    der Bearbeitung abgefragt). Die Reihenfolge im Dateinamen entspricht
-    der Definitionsreihenfolge der Tags.
+    A tag value is only added to the filename if it's actually set (no
+    placeholder for empty fields). Required tags are always included;
+    optional tags only if pair.tag_include_in_filename[name] is True
+    (asked once at the end of editing). Filename order follows tag
+    definition order.
 
-    Erwartet eine Liste bereits bereinigter (nicht gelöschter, nicht
-    übersprungener) Paare. Sortierung innerhalb eines Tages: EXIF-
-    Aufnahmezeit, sonst Dateierstellungsdatum (bereits in
-    capture_datetime enthalten).
+    Expects a list of already-cleaned pairs (not deleted, not skipped).
+    Sort order within a day: EXIF capture time, else file creation time
+    (already baked into capture_datetime).
     """
     date_offsets = date_offsets or {}
     by_date: dict = defaultdict(list)
     for pair in pairs:
-        # Sicherheitsnetz: normalerweise ist die Aufnahmezeit an dieser
-        # Stelle schon bekannt, weil jedes Bild beim Taggen angezeigt und
-        # dabei nachgeladen wurde (siehe ImagePair.ensure_capture_datetime).
-        # Für Paare, die das aus irgendeinem Grund übersprungen haben,
-        # wird hier - spätestens - nachgeladen, da ID und Dateiname ohnehin
-        # erst an dieser Stelle endgültig bestimmt werden.
+        # Safety net: capture time is normally already known here,
+        # since every image gets it loaded when shown for tagging (see
+        # ImagePair.ensure_capture_datetime). For any pair that somehow
+        # skipped that, it's loaded now at the latest - ID and filename
+        # are only finalized at this point anyway.
         pair.ensure_capture_datetime()
         by_date[pair.capture_date].append(pair)
 
     for date, day_pairs in by_date.items():
         day_pairs.sort(key=lambda p: (p.capture_datetime, p.stem))
         start = date_offsets.get(date, 0)
-        # Breite so wählen, dass die höchste tatsächlich vergebene ID an
-        # diesem Tag (inkl. Offset durch bereits vorhandene Dateien) noch passt.
+        # Width must fit the highest ID actually assigned this day
+        # (including any offset from pre-existing files).
         highest_id = start + len(day_pairs)
         width = max(1, len(str(highest_id)))
         date_str = date.strftime("%Y%m%d")
@@ -159,9 +149,9 @@ def assign_ids_and_new_names(
 
 def rename_pairs_on_disk(pairs: List[ImagePair]) -> None:
     """
-    Benennt JPG- und RAW-Dateien gemäß pair.new_stem um.
+    Renames JPG and RAW files to pair.new_stem.
 
-    Voraussetzung: assign_ids_and_new_names() wurde bereits aufgerufen.
+    Requires assign_ids_and_new_names() to have been called first.
     """
     for pair in pairs:
         if pair.new_stem is None:
@@ -182,13 +172,13 @@ def rename_pairs_on_disk(pairs: List[ImagePair]) -> None:
 
 def finalize_pairs(pairs: List[ImagePair]):
     """
-    Führt den ersten Teil des finalen Ablaufs aus:
-    1. gelöschte Dateien entfernen
-    2. verbleibende Paare zurückgeben
+    Runs the first part of the final flow:
+    1. remove deleted files
+    2. return the remaining pairs
 
-    Gibt (kept_pairs, deleted_paths) zurück. IDs werden hier NICHT
-    vergeben - das erfolgt separat über assign_ids_and_new_names(),
-    damit der Aufrufer zwischen den Schritten die Übersicht anzeigen kann.
+    Returns (kept_pairs, deleted_paths). IDs are NOT assigned here -
+    that happens separately via assign_ids_and_new_names(), so the
+    caller can show a summary in between.
     """
     deleted_paths = delete_marked_pairs(pairs)
     kept_pairs = [p for p in pairs if not p.marked_delete]

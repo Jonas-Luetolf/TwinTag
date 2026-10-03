@@ -1,16 +1,14 @@
 """
-Liest die Aufnahmezeit eines Bildes aus und extrahiert bei Bedarf das in
-einer RAW-Datei eingebettete Vorschaubild (für die Anzeige eines RAW
-ohne zugehöriges JPG in ImageViewer - siehe extract_embedded_preview()).
+Reads an image's capture time, and extracts a RAW file's embedded
+preview image when needed (for showing a RAW without a matching JPG in
+ImageViewer - see extract_embedded_preview()).
 
-Primär wird das Kommandozeilen-Tool `exiftool` verwendet. Da nicht jede
-Kamera/App das Feld DateTimeOriginal befüllt, werden mehrere gängige
-EXIF-Zeitfelder der Reihe nach probiert (siehe _EXIF_DATE_TAGS). Ist
-exiftool nicht installiert, nicht im PATH, oder liefert keines dieser
-Felder eine gültige Zeit, wird als Fallback das Dateierstellungsdatum
-des Dateisystems verwendet.
+Uses the `exiftool` command-line tool. Since not every camera/app fills
+DateTimeOriginal, several common EXIF time fields are tried in order
+(see _EXIF_DATE_TAGS). If exiftool is missing, fails, or none of these
+fields have a valid time, falls back to the filesystem creation time.
 
-Die Zeit wird ausschließlich für Sortierung und Datumsbestimmung benutzt.
+The time is used only for sorting and date grouping.
 """
 
 from __future__ import annotations
@@ -22,47 +20,42 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Tuple
 
-# Reihenfolge, in der EXIF-Zeitfelder probiert werden. DateTimeOriginal
-# ist der eigentliche Aufnahmezeitpunkt (Kameraauslösung) und hat daher
-# Vorrang. CreateDate wird von manchen Kameras/Smartphones stattdessen
-# oder zusätzlich befüllt. ModifyDate ist der unzuverlässigste Fallback
-# (kann durch Software-Bearbeitung verändert worden sein), aber immer
-# noch besser als das Dateisystem-Datum.
+# Order in which EXIF time fields are tried. DateTimeOriginal is the
+# actual shutter time and takes priority. CreateDate is used by some
+# cameras/phones instead or in addition. ModifyDate is the least
+# reliable fallback (can change on edit), but still better than the
+# filesystem date.
 _EXIF_DATE_TAGS = ["DateTimeOriginal", "CreateDate", "ModifyDate"]
 
-# Manche Kameras schreiben bei fehlender Zeitinformation Nullen statt
-# das Feld leer zu lassen - das zählt als "kein gültiger Wert".
+# Some cameras write all-zero values instead of leaving the field
+# empty when no time is known - treated as "no valid value".
 _INVALID_EXIF_VALUES = {"", "0000-00-00 00:00:00", "-", ":  :     :  :"}
 
-# Reihenfolge, in der nach einem eingebetteten Vorschaubild gesucht wird.
-# PreviewImage ist bei CR2/CR3/ARW praktisch immer vorhanden (oft nahe
-# Vollauflösung, vom Kamerahersteller selbst gerendert - JPEG-Engine der
-# Kamera, nicht 1:1 identisch mit einem eigenen RAW-Konverter, aber für
-# eine Vorschau beim Taggen völlig ausreichend). ThumbnailImage ist der
-# Fallback, falls eine Datei ausnahmsweise kein PreviewImage enthält.
+# Order in which embedded preview tags are tried. PreviewImage exists
+# on almost every CR2/CR3/ARW (often near full resolution, rendered by
+# the camera's own JPEG engine - not identical to a real RAW converter,
+# but fine for a tagging preview). ThumbnailImage is the fallback for
+# files without a PreviewImage.
 _EMBEDDED_PREVIEW_TAGS = ["PreviewImage", "ThumbnailImage"]
 
-# JPEG-Dateien beginnen immer mit diesem Byte-Marker (SOI) - dient hier
-# als Plausibilitätsprüfung, dass exiftool tatsächlich Bilddaten und
-# nicht z.B. eine leere/fehlerhafte Ausgabe geliefert hat.
+# JPEG files always start with this marker (SOI) - used as a sanity
+# check that exiftool actually returned image data.
 _JPEG_MAGIC = b"\xff\xd8"
 
-# Wird einmalig ermittelt, ob exiftool überhaupt verfügbar ist.
+# Cached result of whether exiftool is available at all.
 _EXIFTOOL_AVAILABLE: Optional[bool] = None
 
-# Unter Windows ist exiftool.exe eine Konsolenanwendung - ohne
-# CREATE_NO_WINDOW blitzt bei jedem Aufruf kurz ein eigenes
-# Konsolenfenster auf, weil TwinTag selbst keine eigene Konsole hat
-# (PyInstaller-Build mit console=False). Auf anderen Plattformen gibt
-# es das Flag nicht, daher steht der Zugriff in einem reinen
-# Windows-Zweig.
+# exiftool.exe is a console app on Windows - without CREATE_NO_WINDOW,
+# every call briefly flashes its own console window since TwinTag has
+# none (PyInstaller build with console=False). The flag doesn't exist
+# on other platforms, hence the Windows-only branch.
 _SUBPROCESS_KWARGS: dict = {}
 if sys.platform == "win32":
     _SUBPROCESS_KWARGS["creationflags"] = subprocess.CREATE_NO_WINDOW
 
 
 def exiftool_available() -> bool:
-    """Prüft (mit Caching), ob das exiftool-Kommando im PATH gefunden wird."""
+    """Checks (cached) whether the exiftool command is found on PATH."""
     global _EXIFTOOL_AVAILABLE
     if _EXIFTOOL_AVAILABLE is None:
         _EXIFTOOL_AVAILABLE = shutil.which("exiftool") is not None
@@ -71,13 +64,11 @@ def exiftool_available() -> bool:
 
 def _read_exif_datetime(image_path: Path) -> Optional[datetime]:
     """
-    Fragt exiftool nach den in _EXIF_DATE_TAGS gelisteten Zeitfeldern
-    (in dieser Reihenfolge, ein einziger Aufruf) und gibt den ersten
-    gültigen Treffer zurück. None, falls exiftool fehlt, fehlschlägt,
-    oder keines der Felder eine gültige Zeit enthält.
+    Asks exiftool for the fields in _EXIF_DATE_TAGS (one call, in that
+    order) and returns the first valid hit. None if exiftool is
+    missing, fails, or no field has a valid time.
 
-    Funktioniert für JPG genauso wie für RAW-Dateien (CR2/CR3/ARW) -
-    exiftool liest EXIF-Zeitfelder aus beiden Formaten.
+    Works for JPG and RAW (CR2/CR3/ARW) alike.
     """
     if not exiftool_available():
         return None
@@ -86,7 +77,7 @@ def _read_exif_datetime(image_path: Path) -> Optional[datetime]:
             [
                 "exiftool",
                 *[f"-{tag}" for tag in _EXIF_DATE_TAGS],
-                "-s3",  # nur die reinen Werte ausgeben, ohne Feldnamen
+                "-s3",  # values only, no field names
                 "-d", "%Y-%m-%d %H:%M:%S",
                 str(image_path),
             ],
@@ -99,8 +90,8 @@ def _read_exif_datetime(image_path: Path) -> Optional[datetime]:
     except (subprocess.SubprocessError, OSError):
         return None
 
-    # -s3 gibt pro angefragtem Tag eine Zeile aus (leer, falls das Feld
-    # in der Datei nicht existiert), in der Reihenfolge der Anfrage.
+    # -s3 prints one line per requested tag (empty if missing), in
+    # request order.
     lines = result.stdout.splitlines()
     for line in lines:
         value = line.strip()
@@ -115,12 +106,10 @@ def _read_exif_datetime(image_path: Path) -> Optional[datetime]:
 
 def _file_creation_datetime(path: Path) -> datetime:
     """
-    Bestes verfügbares Dateierstellungsdatum als Fallback.
+    Best available file creation time as a fallback.
 
-    Unter Windows liefert st_ctime das tatsächliche Erstellungsdatum.
-    Unter macOS steht st_birthtime zur Verfügung. Unter Linux gibt es
-    kein zuverlässiges Erstellungsdatum im Dateisystem, daher wird dort
-    ersatzweise die letzte Änderungszeit (st_mtime) verwendet.
+    Windows: st_ctime is the real creation time. macOS: st_birthtime.
+    Linux has no reliable creation time, so st_mtime is used instead.
     """
     stat = path.stat()
     timestamp = getattr(stat, "st_birthtime", None)
@@ -134,15 +123,14 @@ def _file_creation_datetime(path: Path) -> datetime:
 
 def extract_embedded_preview(raw_path: Path) -> Optional[bytes]:
     """
-    Liest das größte eingebettete Vorschaubild aus einer RAW-Datei
-    (siehe _EMBEDDED_PREVIEW_TAGS) und gibt dessen rohe JPEG-Bytes
-    zurück - ausschließlich im Speicher, es wird keine temporäre Datei
-    angelegt. Aufrufer (ImageViewer) laden die Bytes direkt in ein
-    QPixmap und verwerfen sie danach wieder.
+    Reads the best embedded preview from a RAW file (see
+    _EMBEDDED_PREVIEW_TAGS) and returns its raw JPEG bytes - in memory
+    only, no temp file. Callers (ImageViewer) load the bytes straight
+    into a QPixmap and discard them afterwards.
 
-    Gibt None zurück, falls exiftool fehlt, fehlschlägt, oder die Datei
-    keines der bekannten Vorschaubild-Tags enthält - der Aufrufer zeigt
-    in diesem Fall einen Hinweistext statt einer Vorschau.
+    Returns None if exiftool is missing, fails, or the file has none
+    of the known preview tags - the caller shows a placeholder text
+    instead of a preview in that case.
     """
     if not exiftool_available():
         return None
@@ -164,9 +152,9 @@ def extract_embedded_preview(raw_path: Path) -> Optional[bytes]:
 
 def get_capture_datetime(image_path: Path) -> Tuple[datetime, str]:
     """
-    Ermittelt die Aufnahmezeit eines Bildes (JPG oder RAW).
+    Determines an image's capture time (JPG or RAW).
 
-    Rückgabe: (datetime, source) wobei source "exif" oder "filesystem" ist.
+    Returns (datetime, source) where source is "exif" or "filesystem".
     """
     exif_dt = _read_exif_datetime(image_path)
     if exif_dt is not None:

@@ -1,31 +1,24 @@
 """
-Durchsucht einen Importordner nach JPG- und RAW-Dateien und führt sie
-über den identischen Dateinamen (ohne Endung) zu ImagePair-Objekten
-zusammen. Unterstützt werden JPG+RAW-Paare, einzelne JPGs UND einzelne
-RAWs (z.B. weil zur betreffenden Aufnahme kein JPG existiert oder es
-separat gelöscht wurde) - ein ImagePair hat also immer mindestens einen
-der beiden Pfade gesetzt, nie beide leer.
+Scans an import folder for JPG/RAW files and groups them into
+ImagePair objects by matching filename (without extension). Supports
+JPG+RAW pairs, lone JPGs, and lone RAWs - an ImagePair always has at
+least one of the two paths set, never both empty.
 
-Wichtig: Die Zuordnung erfolgt AUSSCHLIESSLICH über den Dateinamen ohne
-Endung, innerhalb desselben Verzeichnisses. Es findet keine zusätzliche
-Prüfung über EXIF-Zeit, Dateigröße o.ä. statt.
+Matching is based ONLY on the filename (same directory) - no check
+against EXIF time, file size, etc.
 
-Zusätzlich erkennt der Scanner Dateien, deren Name bereits dem
-Zielformat `YYYYMMDD_ID(...)` entspricht (also vermutlich von einem
-früheren Lauf dieses Tools stammen). Diese werden separat markiert, damit
-der Benutzer vor der Bearbeitung entscheiden kann, ob sie erneut getaggt
-oder unverändert übersprungen werden sollen (siehe gui.dialogs.AlreadyFormattedDialog).
+Also detects files whose name already matches the target
+`YYYYMMDD_ID(...)` format (likely from a previous run). These are
+flagged separately so the user can decide, before editing, whether to
+re-tag or leave them untouched (see gui.dialogs.AlreadyFormattedDialog).
 
-Die EXIF-Aufnahmezeit wird hier BEWUSST NICHT gelesen - das würde pro
-Bild einen eigenen exiftool-Prozessstart bedeuten und bei ein paar
-hundert Bildern in einem Importordner spürbar lange dauern, bevor der
-Benutzer überhaupt mit dem Taggen anfangen kann. Stattdessen wird die
-Aufnahmezeit erst bei Bedarf nachgeladen (siehe
-models.image_pair.ImagePair.ensure_capture_datetime, aufgerufen beim
-Anzeigen eines Bildes bzw. spätestens bei der finalen ID-Vergabe in
-renamer.assign_ids_and_new_names - ID und Dateiname werden ohnehin erst
-am Ende der Bearbeitung bestimmt). Die Reihenfolge hier ist deshalb
-schlicht alphabetisch nach Dateiname.
+Capture time is deliberately NOT read here - that would mean one
+exiftool process per image, noticeably slow for a folder with a few
+hundred images before the user can even start tagging. It's loaded
+lazily instead (see models.image_pair.ImagePair.ensure_capture_datetime,
+called when an image is shown, or at the latest during final ID
+assignment in renamer.assign_ids_and_new_names - ID and filename are
+only decided at the end anyway). So sorting here is just alphabetical.
 """
 
 from __future__ import annotations
@@ -42,18 +35,19 @@ JPG_EXTENSIONS = {".jpg", ".jpeg"}
 RAW_EXTENSIONS = {".cr2", ".cr3", ".arw"}
 SUPPORTED_EXTENSIONS = JPG_EXTENSIONS | RAW_EXTENSIONS
 
-# Erkennt Dateinamen im Zielformat: YYYYMMDD_ID, optional gefolgt von
-# weiteren, durch "_" getrennten Tag-Werten. Die ID darf beliebig viele
-# Ziffern haben (dynamische Breite, siehe renamer.py).
+# Matches the target filename format: YYYYMMDD_ID, optionally followed
+# by more "_"-separated tag values. ID can have any number of digits
+# (dynamic width, see renamer.py).
 _EXISTING_FORMAT_RE = re.compile(r"^(\d{8})_(\d+)(?:_.*)?$")
 
 
 def detect_existing_format(stem: str):
     """
-    Prüft, ob `stem` bereits dem Zielformat YYYYMMDD_ID(...) entspricht.
+    Checks whether `stem` already matches the target YYYYMMDD_ID(...)
+    format.
 
-    Gibt bei Erfolg (date, id) zurück, sonst None. Ungültige Datumswerte
-    (z.B. "20261399") werden als "kein Treffer" behandelt.
+    Returns (date, id) on success, else None. Invalid dates (e.g.
+    "20261399") count as no match.
     """
     match = _EXISTING_FORMAT_RE.match(stem)
     if not match:
@@ -68,7 +62,7 @@ def detect_existing_format(stem: str):
 
 @dataclass
 class ScanResult:
-    """Ergebnis eines Ordner-Scans, wie in der Übersicht angezeigt."""
+    """Result of a folder scan, as shown in the overview dialog."""
 
     pairs: List[ImagePair] = field(default_factory=list)
     jpg_count: int = 0
@@ -83,16 +77,16 @@ class ScanResult:
     @property
     def raw_only_count(self) -> int:
         """
-        Anzahl der Paare ohne JPG (nur RAW). Die Vorschau kommt dann aus
-        dem in der RAW-Datei eingebetteten Kamera-JPEG (siehe
-        gui.image_viewer.ImageViewer._load_full_pixmap) - nicht "keine
-        Vorschau", nur eine andere Quelle dafür.
+        Number of pairs without a JPG (RAW only). Their preview comes
+        from the camera JPEG embedded in the RAW file (see
+        gui.image_viewer.ImageViewer._load_full_pixmap) - not "no
+        preview", just a different source for it.
         """
         return sum(1 for p in self.pairs if p.jpg_path is None)
 
     @property
     def already_formatted_pairs(self) -> List[ImagePair]:
-        """Teilmenge von `pairs`, deren Dateiname bereits dem Zielformat entspricht."""
+        """Subset of `pairs` whose filename already matches the target format."""
         return [p for p in self.pairs if p.already_formatted]
 
 
@@ -104,15 +98,12 @@ def _iter_files(folder: Path, recursive: bool):
 
 
 def scan_folder(folder: Path, recursive: bool = False) -> ScanResult:
-    """
-    Durchsucht `folder` (optional inkl. Unterordnern) nach unterstützten
-    Bilddateien und bildet daraus ImagePair-Objekte.
-    """
+    """Scans `folder` (optionally with subfolders) and builds ImagePair objects."""
     folder = Path(folder)
     if not folder.is_dir():
         raise NotADirectoryError(f"Ordner nicht gefunden: {folder}")
 
-    # Gruppierung nach (Verzeichnis, Dateiname ohne Endung)
+    # Group by (directory, filename without extension)
     groups: Dict[Tuple[Path, str], Dict[str, Path]] = {}
     unsupported: List[Path] = []
     jpg_count = 0
@@ -136,9 +127,8 @@ def scan_folder(folder: Path, recursive: bool = False) -> ScanResult:
         jpg_path = files.get("jpg")
         raw_path = files.get("raw")
 
-        # Aufnahmezeit wird NICHT hier gelesen, siehe Modul-Docstring -
-        # pair.capture_datetime bleibt vorerst None und wird erst bei
-        # Bedarf nachgeladen.
+        # Capture time is NOT read here, see module docstring -
+        # pair.capture_datetime stays None until loaded lazily.
         pair = ImagePair(
             stem=stem,
             jpg_path=jpg_path,
@@ -152,8 +142,8 @@ def scan_folder(folder: Path, recursive: bool = False) -> ScanResult:
 
         pairs.append(pair)
 
-    # Ohne bekannte Aufnahmezeit bleibt nur der Dateiname als sinnvolles
-    # Sortierkriterium für die Standard-Bearbeitungsreihenfolge.
+    # Without a known capture time, filename is the only sensible
+    # default ordering.
     pairs.sort(key=lambda p: p.stem)
 
     return ScanResult(
