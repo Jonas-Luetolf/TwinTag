@@ -172,8 +172,6 @@ ein Release dort erhoehen, committen, taggen.
 - **`twintag.spec` schliesst viele Qt-Module aus** (WebEngine, Quick,
   3D, Multimedia, Charts ...), die TwinTag nicht nutzt. Wird der Code
   spaeter um eines davon erweitert, den Eintrag aus `EXCLUDES` entfernen.
-- **Toter Code:** `twintag/gui/main_window.py` und `twintag/cli/` werden
-  vom Einstiegspunkt nicht importiert und landen daher nicht im Bundle.
 - **exiftool-Version** ist in allen drei Build-Skripten gepinnt
   (`EXIFTOOL_VERSION` / `$ExifToolVersion`) - bei Bedarf dort anheben.
   Linux und macOS teilen sich denselben Perl-Standalone-Tarball von

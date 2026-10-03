@@ -7,7 +7,7 @@ entstanden, aber komplett generisch: alle Bild-Attribute laufen über
 ein frei definierbares Tag-System, es gibt keine fest einprogrammierten
 Felder.
 
-Lies `twintag/README.md` für die vollständige Nutzerdokumentation
+Lies `README.md` für die vollständige Nutzerdokumentation
 (Funktionsumfang, Workflow, Datenbankschema). Diese Datei hier ist für
 die Arbeit AM Code gedacht: Architektur, Konventionen, bekannte
 Stolperfallen.
@@ -82,8 +82,7 @@ wird - auf macOS der einzige Weg (kein Installer).
 
 Version kommt aus `twintag.__version__`. Icons in `packaging/icons/`
 (aus `twintag.svg` generiert). `*.spec` ist per `.gitignore` ausgenommen
-fuer genau diese Datei. Toter Code (`gui/main_window.py`, `cli/`) wird
-vom Einstiegspunkt nicht importiert und landet nicht im Bundle.
+fuer genau diese Datei.
 
 ## Architektur
 
