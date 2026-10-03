@@ -1,13 +1,13 @@
 """
-Kapselt den gesamten Zugriff auf die globale SQLite-Datenbank.
+Wraps all access to the global SQLite database.
 
-Das Schema ist bewusst generisch: Es gibt keine fest einprogrammierten
-Spalten für bestimmte Bild-Attribute (wie z.B. "Loktyp"). Stattdessen
-werden alle Attribute als frei definierbare Tags verwaltet (Tabellen
-`tags` und `photo_tags`). Welche Tags es gibt und ob sie Pflicht oder
-optional sind, wird über das Startfenster ("Neue Datenbank erstellen...") oder programmatisch über define_tag() festgelegt.
+The schema is deliberately generic: no hardcoded columns for specific
+image attributes (like "Loktyp"). Instead, every attribute is a freely
+defined tag (tables `tags` and `photo_tags`). Which tags exist and
+whether they're required is set via the launcher window ("Neue
+Datenbank erstellen...") or programmatically via define_tag().
 
-Die Datenbank speichert ausschließlich Bilder, die NICHT gelöscht wurden.
+The database only stores images that were NOT deleted.
 """
 
 from __future__ import annotations
@@ -21,11 +21,11 @@ from twintag.database.models import Photo, TagDefinition
 
 
 class Database:
-    """Dünner Wrapper um sqlite3 mit dem Anwendungsschema."""
+    """Thin wrapper around sqlite3 with the app's schema."""
 
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
-        # Elternordner der DB-Datei bei Bedarf anlegen
+        # Create the parent folder if needed
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(self.db_path))
         self._conn.row_factory = sqlite3.Row
@@ -40,10 +40,10 @@ class Database:
     def _create_tables(self) -> None:
         cur = self._conn.cursor()
 
-        # Definierte Tag-Typen, z.B. "Loktyp", "Wetter", "Motiv", "Ort".
-        # `required` legt fest, ob der Tag für jedes Bild ausgefüllt
-        # werden muss (und automatisch in den Dateinamen kommt) oder
-        # optional ist (Aufnahme in den Dateinamen wird abgefragt).
+        # Defined tag types, e.g. "Loktyp", "Wetter", "Motiv", "Ort".
+        # `required` decides whether the tag must be filled in for
+        # every image (and is always added to the filename) or is
+        # optional (filename inclusion is asked about separately).
         cur.execute(
             """
             CREATE TABLE IF NOT EXISTS tags (
@@ -56,10 +56,10 @@ class Database:
             """
         )
 
-        # original_jpg_*/current_jpg_path sind NULL-fähig, da ein Foto
-        # auch nur aus einem RAW ohne zugehöriges JPG bestehen kann
-        # (siehe models.image_pair.ImagePair) - original_raw_name/-path
-        # sind es aus demselben Grund umgekehrt bereits seit jeher.
+        # original_jpg_*/current_jpg_path are nullable since a photo
+        # can consist of just a RAW with no matching JPG (see
+        # models.image_pair.ImagePair) - original_raw_name/-path have
+        # always been nullable for the same reason.
         cur.execute(
             """
             CREATE TABLE IF NOT EXISTS photos (
@@ -83,8 +83,8 @@ class Database:
             """
         )
 
-        # Konkrete Tag-Werte pro Foto, inkl. der Entscheidung, ob der Wert
-        # auch in den Dateinamen übernommen werden soll.
+        # Actual tag values per photo, including whether the value was
+        # included in the filename.
         cur.execute(
             """
             CREATE TABLE IF NOT EXISTS photo_tags (
@@ -103,10 +103,9 @@ class Database:
 
     def _migrate_schema(self) -> None:
         """
-        Leichte Migration für Datenbanken, die mit einer älteren Version
-        dieses Tools angelegt wurden (z.B. fehlende `required`-Spalte in
-        `tags`, oder fehlende `current_*_path`-Spalten in `photos`, aus
-        einer Version ohne diese Felder).
+        Light migration for databases created with an older version of
+        this tool (e.g. missing `required` column in `tags`, or
+        missing `current_*_path` columns in `photos`).
         """
         cur = self._conn.cursor()
 
@@ -120,10 +119,9 @@ class Database:
         cur.execute("PRAGMA table_info(photos)")
         photo_columns = {row["name"] for row in cur.fetchall()}
         if "current_jpg_path" not in photo_columns:
-            # Für bereits bestehende Einträge ist der aktuelle Pfad
-            # unbekannt (die Datei könnte seither erneut umbenannt worden
-            # sein) - als bestmöglicher Fallback wird der ursprüngliche
-            # Pfad übernommen, bis der Eintrag erneut verarbeitet wird.
+            # The current path is unknown for existing rows (the file
+            # may have been renamed again since) - fall back to the
+            # original path until the entry is processed again.
             cur.execute("ALTER TABLE photos ADD COLUMN current_jpg_path TEXT")
             cur.execute(
                 "UPDATE photos SET current_jpg_path = original_jpg_path "
@@ -136,13 +134,11 @@ class Database:
                 "WHERE current_raw_path IS NULL"
             )
 
-        # Seit Unterstützung einzelner RAWs (ohne JPG) dürfen
-        # original_jpg_name/-path und current_jpg_path NULL sein. In
-        # Datenbanken, die mit einer älteren Version dieses Tools
-        # angelegt wurden, tragen diese Spalten noch die ursprüngliche
-        # NOT-NULL-Beschränkung aus _create_tables(). SQLite kann eine
-        # Spaltenbeschränkung nicht per ALTER TABLE lockern, daher wird
-        # die Tabelle in diesem Fall neu aufgebaut.
+        # Since lone-RAW support was added, original_jpg_name/-path and
+        # current_jpg_path may be NULL. Databases from an older version
+        # still carry the original NOT NULL constraint from
+        # _create_tables(). SQLite can't relax a column constraint via
+        # ALTER TABLE, so the table is rebuilt in that case.
         cur.execute("PRAGMA table_info(photos)")
         jpg_not_null_columns = {
             "original_jpg_name",
@@ -160,25 +156,23 @@ class Database:
 
     def _relax_photos_jpg_not_null(self) -> None:
         """
-        Baut die Tabelle `photos` neu auf, damit original_jpg_name,
-        original_jpg_path und current_jpg_path NULL sein dürfen (Fotos,
-        die nur aus einem RAW ohne JPG bestehen). Bestehende Zeilen
-        (inkl. ihrer IDs, wichtig wegen photo_tags.photo_id) werden 1:1
-        übernommen. Standard-SQLite-Migrationsmuster, da ALTER TABLE
-        keine Spaltenbeschränkungen ändern kann.
+        Rebuilds the `photos` table so original_jpg_name,
+        original_jpg_path, and current_jpg_path can be NULL (photos
+        that are just a RAW with no JPG). Existing rows (including
+        their IDs, which photo_tags.photo_id depends on) are copied
+        over as-is. Standard SQLite migration pattern, since ALTER
+        TABLE can't change column constraints.
 
-        Wichtig: Die neue Tabelle wird unter einem TEMPORÄREN Namen
-        angelegt und erst am Ende auf "photos" umbenannt - NICHT
-        umgekehrt (alte Tabelle wegbenennen, neue "photos" nennen).
-        SQLite aktualisiert bei `ALTER TABLE x RENAME TO y` nämlich
-        NICHT zuverlässig die FOREIGN KEY-Definition in `photo_tags`
-        (die bliebe dann an den alten Namen gebunden und würde nach dem
-        anschließenden DROP auf eine nicht mehr existierende Tabelle
-        zeigen). So bleibt `photo_tags.photo_id REFERENCES photos (id)`
-        die ganze Zeit über gültig - nur der Inhalt von "photos" wird
-        ausgetauscht.
+        Important: the new table is created under a TEMPORARY name and
+        only renamed to "photos" at the end - NOT the other way around
+        (renaming the old table away, then naming the new one
+        "photos"). `ALTER TABLE x RENAME TO y` doesn't reliably update
+        the FOREIGN KEY definition in `photo_tags` (it would stay bound
+        to the old name and point at a dropped table afterwards). This
+        way, `photo_tags.photo_id REFERENCES photos (id)` stays valid
+        throughout - only the content of "photos" changes.
         """
-        self._conn.commit()  # keine offene Transaktion für die folgende PRAGMA
+        self._conn.commit()  # no open transaction for the PRAGMA below
         self._conn.execute("PRAGMA foreign_keys = OFF")
         try:
             cur = self._conn.cursor()
@@ -226,10 +220,9 @@ class Database:
             )
             self._conn.commit()
 
-            # Sicherstellen, dass die FK-Definition in photo_tags weiterhin
-            # auf eine existierende Tabelle zeigt (siehe Docstring oben) -
-            # bricht die Migration hier laut, statt eine stillschweigend
-            # kaputte Fremdschlüsselbeziehung zu hinterlassen.
+            # Make sure the FK in photo_tags still points at an
+            # existing table (see docstring above) - fail loudly here
+            # instead of silently leaving a broken foreign key.
             cur.execute("PRAGMA foreign_key_check(photo_tags)")
             dangling = cur.fetchall()
             if dangling:
@@ -241,11 +234,11 @@ class Database:
             self._conn.execute("PRAGMA foreign_keys = ON")
 
     # ------------------------------------------------------------------ #
-    # Tags (Definitionen + Werte pro Foto)
+    # Tags (definitions + per-photo values)
     # ------------------------------------------------------------------ #
 
     def get_tag_definitions(self) -> List[TagDefinition]:
-        """Liefert alle definierten Tags in Definitionsreihenfolge (id)."""
+        """All defined tags, in definition order (id)."""
         cur = self._conn.cursor()
         cur.execute("SELECT * FROM tags ORDER BY id ASC")
         return [
@@ -261,10 +254,10 @@ class Database:
 
     def define_tag(self, name: str, required: bool) -> int:
         """
-        Legt einen Tag-Typ an oder aktualisiert dessen `required`-Flag,
-        falls er schon existiert. Wird vom "Neue Datenbank erstellen..."-Dialog verwendet,
-        wo der Benutzer die Pflicht/Optional-Eigenschaft explizit angibt.
-        Gibt die Tag-ID zurück.
+        Creates a tag type, or updates its `required` flag if it
+        already exists. Used by the "Neue Datenbank erstellen..."
+        dialog, where the user sets required/optional explicitly.
+        Returns the tag ID.
         """
         name = name.strip()
         cur = self._conn.cursor()
@@ -288,11 +281,10 @@ class Database:
 
     def get_or_create_tag(self, name: str) -> int:
         """
-        Gibt die ID eines Tags zurück und aktualisiert usage_count /
-        last_used. Legt den Tag an (als optional), falls er unerwartet
-        noch nicht existiert. Wird zur Laufzeit beim Speichern eines
-        Fotos verwendet - die eigentliche Definition (inkl. `required`)
-        erfolgt über `define_tag()`, siehe gui.create_db_dialog.CreateDatabaseDialog.
+        Returns a tag's ID and bumps usage_count/last_used. Creates
+        the tag (as optional) if it unexpectedly doesn't exist yet -
+        the actual definition (incl. `required`) happens via
+        `define_tag()`, see gui.create_db_dialog.CreateDatabaseDialog.
         """
         name = name.strip()
         now = datetime.now(timezone.utc).isoformat()
@@ -316,7 +308,7 @@ class Database:
         return tag_id
 
     def get_tag_value_suggestions(self, tag_id: int, limit: int = 50) -> List[str]:
-        """Liefert bereits verwendete Werte für einen Tag (neueste zuerst)."""
+        """Previously used values for a tag (newest first)."""
         cur = self._conn.cursor()
         cur.execute(
             """
@@ -332,7 +324,7 @@ class Database:
     def insert_photo_tag(
         self, photo_id: int, tag_id: int, value: str, include_in_filename: bool
     ) -> int:
-        """Speichert den Wert eines Tags für ein konkretes Foto (Tabelle photo_tags)."""
+        """Stores one tag's value for a specific photo (table photo_tags)."""
         cur = self._conn.cursor()
         cur.execute(
             """
@@ -345,11 +337,11 @@ class Database:
         return cur.lastrowid
 
     # ------------------------------------------------------------------ #
-    # Fotos
+    # Photos
     # ------------------------------------------------------------------ #
 
     def insert_photo(self, photo: Photo) -> int:
-        """Speichert ein fertig verarbeitetes (nicht gelöschtes) Foto und gibt seine ID zurück."""
+        """Stores a fully processed (not deleted) photo and returns its ID."""
         cur = self._conn.cursor()
         cur.execute(
             """
@@ -378,6 +370,7 @@ class Database:
         return cur.lastrowid
 
     def get_all_photos(self) -> List[Photo]:
+        """All photos ever processed, sorted by their new filename."""
         cur = self._conn.cursor()
         cur.execute(
             """

@@ -1,13 +1,13 @@
 """
-Persistente Datenmodelle, die 1:1 den Tabellen der SQLite-Datenbank
-entsprechen (siehe database.database.Database für das Schema).
+Persistent data models that map 1:1 to the SQLite tables (see
+database.database.Database for the schema).
 
-Das Tool ist bewusst generisch gehalten: Es gibt keine fest einprogrammierten
-Felder wie "Loktyp" oder "Loknummer" mehr. Stattdessen werden alle
-Bild-Attribute als frei definierbare "Tags" verwaltet (siehe TagDefinition
-und PhotoTag). Jeder Tag kann beim Erstellen der Datenbank (siehe gui.create_db_dialog.CreateDatabaseDialog) als
-Pflichtfeld oder optional markiert werden. Damit lässt sich das Tool auch
-für andere Arten von Fotosammlungen als Trainspotting verwenden.
+Deliberately generic: no hardcoded fields like "Loktyp"/"Loknummer".
+Instead, every image attribute is a freely defined "tag" (see
+TagDefinition and PhotoTag). Each tag can be marked required or
+optional when the database is created (see
+gui.create_db_dialog.CreateDatabaseDialog), so the tool works for any
+kind of photo collection, not just trainspotting.
 """
 
 from __future__ import annotations
@@ -19,25 +19,24 @@ from typing import Optional
 @dataclass
 class TagDefinition:
     """
-    Ein definierter Tag-Typ (Tabelle tags).
+    A defined tag type (table `tags`).
 
-    `required=True` bedeutet: Dieser Tag muss für jedes Bild ausgefüllt
-    werden und wird automatisch (ohne Rückfrage) in den Dateinamen
-    aufgenommen. `required=False` bedeutet: der Tag ist optional; ob ein
-    eingegebener Wert in den Dateinamen übernommen wird, wird einmalig am
-    Ende der Bearbeitung abgefragt.
+    `required=True`: must be filled in for every image, and is always
+    added to the filename automatically. `required=False`: optional;
+    whether an entered value goes into the filename is asked once at
+    the end of editing.
     """
 
     id: Optional[int]
     name: str
     required: bool = False
     usage_count: int = 0
-    last_used: Optional[str] = None  # ISO-Zeitstempel als String
+    last_used: Optional[str] = None  # ISO timestamp string
 
 
 @dataclass
 class PhotoTag:
-    """Der Wert eines Tags für ein konkretes Foto (Tabelle photo_tags)."""
+    """A tag's value for one specific photo (table `photo_tags`)."""
 
     id: Optional[int]
     photo_id: int
@@ -49,11 +48,11 @@ class PhotoTag:
 @dataclass
 class Photo:
     """
-    Ein behaltenes, fertig verarbeitetes Foto (Tabelle photos).
+    A kept, fully processed photo (table `photos`).
 
-    JPG- und RAW-Felder sind beide optional (nie aber gleichzeitig
-    beide None) - unterstützt werden JPG+RAW-Paare, einzelne JPGs und
-    einzelne RAWs (siehe models.image_pair.ImagePair).
+    JPG and RAW fields are both optional (never both None at once) -
+    JPG+RAW pairs, lone JPGs, and lone RAWs are all supported (see
+    models.image_pair.ImagePair).
     """
 
     id: Optional[int]
@@ -64,13 +63,12 @@ class Photo:
     original_jpg_path: Optional[str]
     original_raw_path: Optional[str]
 
-    new_filename: str  # Basisname ohne Endung, z.B. 20260708_001_Re460_460012
+    new_filename: str  # base name without extension, e.g. 20260708_001_Re460_460012
 
-    # Vollständiger Pfad der Datei NACH dem Umbenennen - also der Pfad,
-    # unter dem die Datei tatsächlich aktuell auf der Festplatte liegt.
+    # Full path AFTER renaming - where the file actually lives now.
     current_jpg_path: Optional[str]
     current_raw_path: Optional[str]
 
-    capture_datetime: Optional[str]  # ISO-Zeitstempel als String
+    capture_datetime: Optional[str]  # ISO timestamp string
 
-    created: str  # ISO-Zeitstempel als String
+    created: str  # ISO timestamp string
