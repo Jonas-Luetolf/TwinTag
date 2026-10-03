@@ -11,6 +11,8 @@ Verwendete objectName-Konventionen, die dieses Stylesheet gezielt anspricht:
 - QFrame#card         - kartenartiges Panel (abgerundet, leicht hellerer
                          Hintergrund als das Fenster)
 - QLabel#heading       - große, fette Abschnittsüberschrift
+- QLabel#subtleLabel   - gedämpfter Text, 12px (z.B. Hinweistexte)
+- QLabel#rowLabel      - gedämpfter Text, 14px (Formular-Zeilenbeschriftungen)
 - QPushButton#primaryButton - hervorgehobener Haupt-Aktions-Button
                                (Mint/Teal-Rahmen, wie "Datei Auswählen"
                                im Referenz-Design)

@@ -62,7 +62,7 @@ class OverviewDialog(QDialog):
 
         buttons = QDialogButtonBox()
         yes_button = buttons.addButton("Ja", QDialogButtonBox.AcceptRole)
-        no_button = buttons.addButton("Nein", QDialogButtonBox.RejectRole)
+        buttons.addButton("Nein", QDialogButtonBox.RejectRole)
         yes_button.setDefault(True)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -133,7 +133,7 @@ class SummaryDialog(QDialog):
 
         buttons = QDialogButtonBox()
         yes_button = buttons.addButton("Ja", QDialogButtonBox.AcceptRole)
-        no_button = buttons.addButton("Nein", QDialogButtonBox.RejectRole)
+        buttons.addButton("Nein", QDialogButtonBox.RejectRole)
         yes_button.setDefault(True)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)

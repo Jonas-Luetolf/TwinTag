@@ -15,7 +15,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import List
 
 from twintag.database.models import Photo, TagDefinition
 
@@ -332,6 +332,7 @@ class Database:
     def insert_photo_tag(
         self, photo_id: int, tag_id: int, value: str, include_in_filename: bool
     ) -> int:
+        """Speichert den Wert eines Tags für ein konkretes Foto (Tabelle photo_tags)."""
         cur = self._conn.cursor()
         cur.execute(
             """
@@ -348,6 +349,7 @@ class Database:
     # ------------------------------------------------------------------ #
 
     def insert_photo(self, photo: Photo) -> int:
+        """Speichert ein fertig verarbeitetes (nicht gelöschtes) Foto und gibt seine ID zurück."""
         cur = self._conn.cursor()
         cur.execute(
             """
