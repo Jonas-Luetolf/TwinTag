@@ -65,9 +65,7 @@ class MainWindow(QMainWindow):
         self.resize(560, 480)
         self._build_ui()
 
-    # ------------------------------------------------------------------ #
     # UI setup
-    # ------------------------------------------------------------------ #
 
     def _build_ui(self) -> None:
         central = QWidget()
@@ -88,7 +86,7 @@ class MainWindow(QMainWindow):
         subtitle.setWordWrap(True)
         layout.addWidget(subtitle)
 
-        # --- Card: database ------------------------------------------------
+        # Card: database
         db_card = QFrame()
         db_card.setObjectName("card")
         db_card_layout = QVBoxLayout(db_card)
@@ -120,7 +118,7 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(db_card)
 
-        # --- Card: actions --------------------------------------------------
+        # Card: actions
         actions_card = QFrame()
         actions_card.setObjectName("card")
         actions_card_layout = QVBoxLayout(actions_card)
@@ -149,9 +147,7 @@ class MainWindow(QMainWindow):
 
         self.setCentralWidget(central)
 
-    # ------------------------------------------------------------------ #
     # Actions
-    # ------------------------------------------------------------------ #
 
     def select_database(self) -> None:
         """
@@ -234,9 +230,7 @@ class MainWindow(QMainWindow):
         self._edit_windows.append(edit_window)
         edit_window.show()
 
-    # ------------------------------------------------------------------ #
     # Lifecycle
-    # ------------------------------------------------------------------ #
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming convention)
         if self.db is not None:

@@ -33,9 +33,7 @@ class Database:
         self._create_tables()
         self._migrate_schema()
 
-    # ------------------------------------------------------------------ #
     # Schema
-    # ------------------------------------------------------------------ #
 
     def _create_tables(self) -> None:
         cur = self._conn.cursor()
@@ -233,9 +231,7 @@ class Database:
         finally:
             self._conn.execute("PRAGMA foreign_keys = ON")
 
-    # ------------------------------------------------------------------ #
     # Tags (definitions + per-photo values)
-    # ------------------------------------------------------------------ #
 
     def get_tag_definitions(self) -> List[TagDefinition]:
         """All defined tags, in definition order (id)."""
@@ -336,9 +332,7 @@ class Database:
         self._conn.commit()
         return cur.lastrowid
 
-    # ------------------------------------------------------------------ #
     # Photos
-    # ------------------------------------------------------------------ #
 
     def insert_photo(self, photo: Photo) -> int:
         """Stores a fully processed (not deleted) photo and returns its ID."""
@@ -383,9 +377,7 @@ class Database:
         )
         return [Photo(**dict(row)) for row in cur.fetchall()]
 
-    # ------------------------------------------------------------------ #
     # Lifecycle
-    # ------------------------------------------------------------------ #
 
     def close(self) -> None:
         self._conn.close()

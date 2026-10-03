@@ -94,16 +94,14 @@ class ImageViewer(QWidget):
         self._cached_pixmap: Optional[QPixmap] = None
         self._build_ui()
 
-    # ------------------------------------------------------------------ #
     # UI setup
-    # ------------------------------------------------------------------ #
 
     def _build_ui(self) -> None:
         outer_layout = QVBoxLayout(self)
         outer_layout.setSpacing(16)
         outer_layout.setContentsMargins(0, 0, 0, 0)
 
-        # --- Card 1: image + info -----------------------------------------
+        # Card 1: image + info
         image_card = QFrame()
         image_card.setObjectName("card")
         image_card_layout = QVBoxLayout(image_card)
@@ -149,7 +147,7 @@ class ImageViewer(QWidget):
 
         outer_layout.addWidget(image_card, stretch=1)
 
-        # --- Card 2: tag input fields --------------------------------------
+        # Card 2: tag input fields
         tags_card = QFrame()
         tags_card.setObjectName("card")
         tags_card_layout = QVBoxLayout(tags_card)
@@ -196,9 +194,7 @@ class ImageViewer(QWidget):
                 label.setStyleSheet("font-weight: bold;")
             self.edit_form.addRow(label, tag_edit)
 
-    # ------------------------------------------------------------------ #
     # Public API
-    # ------------------------------------------------------------------ #
 
     def set_tag_definitions(self, tag_definitions: List[TagDefinition]) -> None:
         """Rebuilds the input fields after the tag definitions change."""

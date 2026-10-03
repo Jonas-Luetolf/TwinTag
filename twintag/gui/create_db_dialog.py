@@ -80,7 +80,7 @@ class CreateDatabaseDialog(QDialog):
             "Verfügung stehen sollen."
         ))
 
-        # --- Path picker -------------------------------------------------
+        # Path picker
         layout.addWidget(QLabel("Datenbankpfad:"))
         path_row = QHBoxLayout()
         self.path_edit = QLineEdit(str(Path.home() / "twintag.db"))
@@ -90,7 +90,7 @@ class CreateDatabaseDialog(QDialog):
         path_row.addWidget(browse_button)
         layout.addLayout(path_row)
 
-        # --- Tag editor ----------------------------------------------------
+        # Tag editor
         layout.addWidget(QLabel(
             "Tags (Reihenfolge bestimmt die Reihenfolge im Dateinamen):"
         ))
@@ -112,7 +112,7 @@ class CreateDatabaseDialog(QDialog):
         self._add_tag_row()
         self._add_tag_row()
 
-        # --- Buttons -------------------------------------------------------
+        # Buttons
         buttons = QDialogButtonBox()
         create_button = buttons.addButton("Erstellen", QDialogButtonBox.AcceptRole)
         create_button.setObjectName("primaryButton")
@@ -121,9 +121,7 @@ class CreateDatabaseDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
-    # ------------------------------------------------------------------ #
     # Managing tag rows
-    # ------------------------------------------------------------------ #
 
     def _add_tag_row(self) -> None:
         row = _TagRow(on_remove=self._remove_tag_row)
@@ -146,9 +144,7 @@ class CreateDatabaseDialog(QDialog):
             tags.append((name, row.required_checkbox.isChecked()))
         return tags
 
-    # ------------------------------------------------------------------ #
     # Actions
-    # ------------------------------------------------------------------ #
 
     def _browse_path(self) -> None:
         path_str, _filter = QFileDialog.getSaveFileName(

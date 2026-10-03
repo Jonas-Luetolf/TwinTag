@@ -87,9 +87,7 @@ class EditWindow(QMainWindow):
         # already visible when the dialog appears.
         QTimer.singleShot(0, self.start_workflow)
 
-    # ------------------------------------------------------------------ #
     # UI setup
-    # ------------------------------------------------------------------ #
 
     def _build_ui(self) -> None:
         central = QWidget()
@@ -180,9 +178,7 @@ class EditWindow(QMainWindow):
         QShortcut(QKeySequence(Qt.Key_Delete), self, activated=self.mark_delete_current)
         QShortcut(QKeySequence("Ctrl+Z"), self, activated=self.undo)
 
-    # ------------------------------------------------------------------ #
     # Workflow: scan + overview
-    # ------------------------------------------------------------------ #
 
     def start_workflow(self) -> None:
         if not exiftool_available():
@@ -310,9 +306,7 @@ class EditWindow(QMainWindow):
             offsets[date_key] = max(offsets.get(date_key, 0), id_value)
         return offsets
 
-    # ------------------------------------------------------------------ #
     # Navigation & display
-    # ------------------------------------------------------------------ #
 
     def _show_current(self) -> None:
         if not self.pairs:
@@ -366,9 +360,7 @@ class EditWindow(QMainWindow):
         if answer == QMessageBox.Yes:
             self.finish_editing()
 
-    # ------------------------------------------------------------------ #
     # Editing actions
-    # ------------------------------------------------------------------ #
 
     def _sync_fields_to_pair(self) -> None:
         """Copies the current form values into the shown pair (with an undo entry)."""
@@ -493,9 +485,7 @@ class EditWindow(QMainWindow):
         self._show_current()
         self.statusBar().showMessage("Letzte Aktion rückgängig gemacht.", 1500)
 
-    # ------------------------------------------------------------------ #
     # Finishing: validation, summary, delete, rename, DB update
-    # ------------------------------------------------------------------ #
 
     def finish_editing(self, only_processed: bool = False) -> None:
         if not self.pairs:
