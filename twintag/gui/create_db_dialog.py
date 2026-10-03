@@ -1,11 +1,10 @@
 """
-Dialog zum Erstellen (oder Ergänzen) einer TwinTag-Datenbank direkt aus
-der GUI. Fragt einen Datenbankpfad sowie beliebig viele Tags (mit
-Pflicht/Optional-Einstellung) ab und legt die Datenbank samt Tags an.
+Dialog for creating (or extending) a TwinTag database directly from
+the GUI. Asks for a database path and any number of tags (with
+required/optional setting) and creates the database with those tags.
 
-Wird von gui.launcher_window.MainWindow verwendet: nach erfolgreichem
-Erstellen wird die neue Datenbank automatisch als aktive Datenbank
-übernommen (siehe MainWindow._apply_new_database).
+Used by gui.launcher_window.MainWindow: on success, the new database
+becomes the active one automatically (see MainWindow._apply_new_database).
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ from twintag.database.database import Database
 
 
 class _TagRow(QWidget):
-    """Eine Zeile im Tag-Editor: Name-Feld + Pflicht-Checkbox + Entfernen-Button."""
+    """One row in the tag editor: name field + required checkbox + remove button."""
 
     def __init__(self, on_remove, parent=None):
         super().__init__(parent)
@@ -56,11 +55,11 @@ class _TagRow(QWidget):
 
 class CreateDatabaseDialog(QDialog):
     """
-    Dialog: Pfad für eine (neue oder bestehende) Datenbank wählen und
-    beliebig viele Tags mit Pflicht/Optional-Einstellung definieren.
+    Dialog: pick a path for a (new or existing) database and define
+    any number of tags with required/optional settings.
 
-    Nach erfolgreichem "Erstellen" stehen `self.created_db` (eine bereits
-    geöffnete Database-Instanz) und `self.created_db_path` zur Verfügung.
+    After a successful "Erstellen", `self.created_db` (an already-open
+    Database instance) and `self.created_db_path` are available.
     """
 
     def __init__(self, parent=None):
@@ -81,7 +80,7 @@ class CreateDatabaseDialog(QDialog):
             "Verfügung stehen sollen."
         ))
 
-        # --- Pfad-Auswahl ---------------------------------------------------
+        # --- Path picker -------------------------------------------------
         layout.addWidget(QLabel("Datenbankpfad:"))
         path_row = QHBoxLayout()
         self.path_edit = QLineEdit(str(Path.home() / "twintag.db"))
@@ -91,7 +90,7 @@ class CreateDatabaseDialog(QDialog):
         path_row.addWidget(browse_button)
         layout.addLayout(path_row)
 
-        # --- Tag-Editor -------------------------------------------------
+        # --- Tag editor ----------------------------------------------------
         layout.addWidget(QLabel(
             "Tags (Reihenfolge bestimmt die Reihenfolge im Dateinamen):"
         ))
@@ -109,11 +108,11 @@ class CreateDatabaseDialog(QDialog):
         add_tag_button.clicked.connect(lambda: self._add_tag_row())
         layout.addWidget(add_tag_button)
 
-        # Zwei Zeilen zum Start anbieten, damit der Dialog nicht leer wirkt.
+        # Start with two rows so the dialog doesn't look empty.
         self._add_tag_row()
         self._add_tag_row()
 
-        # --- Buttons ------------------------------------------------------
+        # --- Buttons -------------------------------------------------------
         buttons = QDialogButtonBox()
         create_button = buttons.addButton("Erstellen", QDialogButtonBox.AcceptRole)
         create_button.setObjectName("primaryButton")
@@ -123,13 +122,13 @@ class CreateDatabaseDialog(QDialog):
         layout.addWidget(buttons)
 
     # ------------------------------------------------------------------ #
-    # Tag-Zeilen verwalten
+    # Managing tag rows
     # ------------------------------------------------------------------ #
 
     def _add_tag_row(self) -> None:
         row = _TagRow(on_remove=self._remove_tag_row)
         self._tag_rows.append(row)
-        # vor dem Stretch am Ende einfügen
+        # insert before the trailing stretch
         self._rows_layout.insertWidget(self._rows_layout.count() - 1, row)
 
     def _remove_tag_row(self, row: _TagRow) -> None:
@@ -138,7 +137,7 @@ class CreateDatabaseDialog(QDialog):
         row.deleteLater()
 
     def _collect_tags(self) -> List[Tuple[str, bool]]:
-        """Liest alle ausgefüllten Zeilen aus (leere Namen werden ignoriert)."""
+        """Reads all filled-in rows (rows with an empty name are skipped)."""
         tags: List[Tuple[str, bool]] = []
         for row in self._tag_rows:
             name = row.name_edit.text().strip()
@@ -148,7 +147,7 @@ class CreateDatabaseDialog(QDialog):
         return tags
 
     # ------------------------------------------------------------------ #
-    # Aktionen
+    # Actions
     # ------------------------------------------------------------------ #
 
     def _browse_path(self) -> None:
@@ -184,7 +183,7 @@ class CreateDatabaseDialog(QDialog):
         db_path = Path(path_str).expanduser()
         try:
             db = Database(db_path)
-        except Exception as exc:  # noqa: BLE001 - jeder DB-Fehler soll angezeigt werden
+        except Exception as exc:  # noqa: BLE001 - show any DB error to the user
             QMessageBox.critical(
                 self, "Datenbankfehler", f"Datenbank konnte nicht angelegt werden:\n{exc}"
             )

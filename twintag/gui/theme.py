@@ -1,40 +1,39 @@
 """
-Dark-Theme-Stylesheet (QSS) für die gesamte Anwendung.
+Dark-theme stylesheet (QSS) for the whole application.
 
-Angelehnt an ein dunkles UI mit abgerundeten "Pill"-Buttons, kartenartigen
-Panels (dunkelgraue Flächen mit stark abgerundeten Ecken) und einer
-Mint/Teal-Akzentfarbe für die primäre Aktion. Wird einmalig über
-QApplication.setStyleSheet() auf die gesamte App angewendet (main.py) -
-alle Fenster, Dialoge und Widgets erben davon automatisch.
+A dark UI with rounded "pill" buttons, card-like panels (dark gray
+areas with heavily rounded corners), and a mint/teal accent color for
+the primary action. Applied once via QApplication.setStyleSheet()
+(main.py) - every window, dialog, and widget inherits it automatically.
 
-Verwendete objectName-Konventionen, die dieses Stylesheet gezielt anspricht:
-- QFrame#card         - kartenartiges Panel (abgerundet, leicht hellerer
-                         Hintergrund als das Fenster)
-- QLabel#heading       - große, fette Abschnittsüberschrift
-- QLabel#subtleLabel   - gedämpfter Text, 12px (z.B. Hinweistexte)
-- QLabel#rowLabel      - gedämpfter Text, 14px (Formular-Zeilenbeschriftungen)
-- QPushButton#primaryButton - hervorgehobener Haupt-Aktions-Button
-                               (Mint/Teal-Rahmen, wie "Datei Auswählen"
-                               im Referenz-Design)
-- QPushButton#dangerButton  - Button für destruktive Aktionen (löschen)
+objectName conventions this stylesheet targets:
+- QFrame#card         - card-like panel (rounded, slightly lighter
+                         background than the window)
+- QLabel#heading       - large, bold section heading
+- QLabel#subtleLabel   - muted text, 12px (e.g. hint text)
+- QLabel#rowLabel      - muted text, 14px (form row labels)
+- QPushButton#primaryButton - highlighted main-action button
+                               (mint/teal border, like "Datei Auswählen"
+                               in the reference design)
+- QPushButton#dangerButton  - button for destructive actions (delete)
 """
 
-# Farbpalette
-BG = "#1b1b1f"          # Fensterhintergrund (fast schwarz)
-CARD_BG = "#232329"     # Kartenhintergrund (etwas heller als BG)
-CARD_BG_ALT = "#1e1e23"  # leicht abweichender Kartenton (z.B. verschachtelt)
-BORDER = "#3a3a40"      # Standard-Rahmenfarbe
+# Color palette
+BG = "#1b1b1f"          # window background (near-black)
+CARD_BG = "#232329"     # card background (slightly lighter than BG)
+CARD_BG_ALT = "#1e1e23"  # slightly different card tone (e.g. nested)
+BORDER = "#3a3a40"      # default border color
 BORDER_HOVER = "#5a5a62"
 TEXT_PRIMARY = "#f5f5f7"
 TEXT_SECONDARY = "#9a9aa2"
 TEXT_MUTED = "#6a6a72"
-ACCENT = "#2dd4bf"      # Mint/Teal-Akzentfarbe
+ACCENT = "#2dd4bf"      # mint/teal accent color
 ACCENT_DIM = "rgba(45, 212, 191, 40)"
 DANGER = "#e5675f"
 DANGER_DIM = "rgba(229, 103, 95, 40)"
 
 STYLESHEET = f"""
-/* ---------- Grundgerüst ---------- */
+/* ---------- Base ---------- */
 QMainWindow, QDialog, QWidget {{
     background-color: {BG};
     color: {TEXT_PRIMARY};
@@ -64,14 +63,14 @@ QLabel#rowLabel {{
     font-size: 14px;
 }}
 
-/* ---------- Karten-Panels ---------- */
+/* ---------- Card panels ---------- */
 QFrame#card {{
     background-color: {CARD_BG};
     border: 1px solid #2c2c32;
     border-radius: 18px;
 }}
 
-/* ---------- Buttons: Standard (abgerundete "Pill"-Form) ---------- */
+/* ---------- Buttons: default (rounded "pill" shape) ---------- */
 QPushButton {{
     background-color: transparent;
     border: 1px solid {BORDER};
@@ -92,7 +91,7 @@ QPushButton:disabled {{
     border-color: #2c2c32;
 }}
 
-/* Hervorgehobener Haupt-Button (Mint/Teal-Akzent) */
+/* Highlighted main-action button (mint/teal accent) */
 QPushButton#primaryButton {{
     border: 2px solid {ACCENT};
     color: {ACCENT};
@@ -106,7 +105,7 @@ QPushButton#primaryButton:pressed {{
     background-color: rgba(45, 212, 191, 70);
 }}
 
-/* Button für destruktive Aktionen (löschen) */
+/* Button for destructive actions (delete) */
 QPushButton#dangerButton {{
     border: 1px solid #5a3a38;
     color: {DANGER};
@@ -116,12 +115,12 @@ QPushButton#dangerButton:hover {{
     background-color: {DANGER_DIM};
 }}
 
-/* Dialog-Standardbuttons (Ja/Nein/OK/Weiter/Abbrechen) */
+/* Default dialog buttons (Ja/Nein/OK/Weiter/Abbrechen) */
 QDialogButtonBox QPushButton {{
     min-width: 84px;
 }}
 
-/* ---------- Eingabefelder ---------- */
+/* ---------- Input fields ---------- */
 QLineEdit, QComboBox, QTextEdit {{
     background-color: #18181b;
     border: 1px solid {BORDER};
@@ -143,7 +142,7 @@ QComboBox::drop-down {{
     width: 24px;
 }}
 
-/* Vorschlags-Popup (QCompleter) */
+/* Suggestion popup (QCompleter) */
 QListView {{
     background-color: #1e1e23;
     border: 1px solid {BORDER};
@@ -161,7 +160,7 @@ QListView::item:selected {{
     color: {ACCENT};
 }}
 
-/* ---------- Checkboxen ---------- */
+/* ---------- Checkboxes ---------- */
 QCheckBox {{
     color: {TEXT_PRIMARY};
     spacing: 10px;
@@ -181,7 +180,7 @@ QCheckBox::indicator:checked {{
     border-color: {ACCENT};
 }}
 
-/* ---------- Sonstiges ---------- */
+/* ---------- Misc ---------- */
 QStatusBar {{
     background: {BG};
     color: {TEXT_SECONDARY};

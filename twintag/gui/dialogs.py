@@ -1,6 +1,6 @@
 """
-Bestätigungsdialoge, die den Benutzer vor jeder destruktiven Aktion
-(Verarbeitungsstart, endgültiges Löschen/Umbenennen) um Bestätigung bitten.
+Confirmation dialogs that ask the user before any destructive action
+(starting processing, final delete/rename).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from twintag.models.image_pair import ImagePair
 
 
 class OverviewDialog(QDialog):
-    """Zeigt die Scan-Ergebnisse an, bevor irgendeine Datei verändert wird."""
+    """Shows the scan results before any file is touched."""
 
     def __init__(self, scan_result: ScanResult, parent=None):
         super().__init__(parent)
@@ -71,19 +71,17 @@ class OverviewDialog(QDialog):
 
 class SummaryDialog(QDialog):
     """
-    Zeigt vor dem endgültigen Löschen/Umbenennen eine vollständige,
-    explizite Vorschau aller geplanten Änderungen an:
+    Full, explicit preview of every planned change before the final
+    delete/rename:
 
-    - jede Datei, die gelöscht wird (JPG + zugehöriges RAW)
-    - jede Datei, die umbenannt wird, mit altem UND neuem Dateinamen
+    - every file that will be deleted (JPG + matching RAW)
+    - every file that will be renamed, with old AND new name
 
-    Erst nach Bestätigung dieses Dialogs werden Dateien tatsächlich
-    verändert.
+    Files are only touched after this dialog is confirmed.
 
-    `kept_pairs` muss bereits über
-    `renamer.assign_ids_and_new_names()` mit vorläufigen neuen Namen
-    (pair.new_stem) versehen worden sein, damit die Vorschau exakt dem
-    späteren tatsächlichen Ergebnis entspricht.
+    `kept_pairs` must already have preliminary new names
+    (pair.new_stem) from `renamer.assign_ids_and_new_names()`, so the
+    preview matches the actual later result exactly.
     """
 
     def __init__(
@@ -169,13 +167,11 @@ class SummaryDialog(QDialog):
 
 class TagFilenameDialog(QDialog):
     """
-    Wird EINMALIG am Ende der Bearbeitung angezeigt (nicht pro Bild),
-    bevor die Zusammenfassung erscheint. Listet alle optionalen
-    Tag-Typen auf, für die irgendwo mindestens ein Wert eingegeben
-    wurde, und fragt pro Tag-Typ, ob dessen Werte zusätzlich in die
-    Dateinamen (nach der Loknummer) übernommen werden sollen, oder ob
-    sie nur in der Datenbank gespeichert werden sollen. Die Entscheidung
-    gilt einheitlich für alle Bilder mit diesem Tag.
+    Shown ONCE at the end of editing (not per image), before the
+    summary. Lists every optional tag type that has at least one value
+    entered anywhere, and asks per tag type whether its values should
+    also go into filenames (after the required tags), or stay DB-only.
+    The decision applies to all images with that tag.
     """
 
     def __init__(self, tag_names: list[str], parent=None):
@@ -207,22 +203,20 @@ class TagFilenameDialog(QDialog):
         layout.addWidget(buttons)
 
     def get_choices(self) -> dict[str, bool]:
-        """Liefert für jeden angezeigten Tag, ob er in den Dateinamen soll."""
+        """For each shown tag, whether it should go into filenames."""
         return {name: cb.isChecked() for name, cb in self._checkboxes.items()}
 
 
 class AlreadyFormattedDialog(QDialog):
     """
-    Wird nach der Übersicht angezeigt, falls beim Scan Dateien gefunden
-    wurden, deren Name bereits dem Zielformat YYYYMMDD_ID(...) entspricht
-    (vermutlich aus einem früheren Lauf dieses Tools).
+    Shown after the overview if the scan found files whose name
+    already matches the target YYYYMMDD_ID(...) format (likely from a
+    previous run of this tool).
 
-    Pro Datei kann per Häkchen entschieden werden, ob sie erneut getaggt
-    werden soll (angehakt) oder unverändert übersprungen werden soll
-    (nicht angehakt - Standard). Übersprungene Dateien werden weder
-    bearbeitet noch umbenannt oder gelöscht; ihre bereits vergebene ID
-    wird aber berücksichtigt, damit neu vergebene IDs am selben
-    Aufnahmetag nahtlos daran anschließen.
+    Per file, a checkbox decides whether to re-tag it (checked) or
+    leave it untouched (unchecked - default). Skipped files are never
+    edited, renamed, or deleted; their existing ID is still taken into
+    account so new IDs for the same capture day continue seamlessly.
     """
 
     def __init__(self, pairs: List[ImagePair], parent=None):
@@ -248,8 +242,8 @@ class AlreadyFormattedDialog(QDialog):
         scroll_content = QWidget()
         scroll_layout = QVBoxLayout(scroll_content)
 
-        # Sammel-Checkbox, damit nicht jedes Häkchen einzeln gesetzt
-        # werden muss (z.B. wenn ALLE Dateien erneut getaggt werden sollen).
+        # Select-all checkbox so individual checkboxes don't all need
+        # to be set by hand (e.g. to re-tag EVERY file).
         self.select_all_checkbox = QCheckBox("Alle auswählen (alle erneut taggen)")
         self.select_all_checkbox.setChecked(False)
         self.select_all_checkbox.toggled.connect(self._on_select_all_toggled)
@@ -287,13 +281,13 @@ class AlreadyFormattedDialog(QDialog):
             checkbox.blockSignals(False)
 
     def _update_select_all_state(self) -> None:
-        """Hält die Sammel-Checkbox mit dem tatsächlichen Zustand der Liste synchron."""
+        """Keeps the select-all checkbox in sync with the actual list state."""
         all_checked = all(cb.isChecked() for cb in self._checkboxes.values())
         self.select_all_checkbox.blockSignals(True)
         self.select_all_checkbox.setChecked(all_checked)
         self.select_all_checkbox.blockSignals(False)
 
     def should_retag(self, pair: ImagePair) -> bool:
-        """Gibt zurück, ob der Benutzer für dieses Paar 'erneut taggen' angehakt hat."""
+        """Whether the user checked 're-tag' for this pair."""
         checkbox = self._checkboxes.get(id(pair))
         return checkbox.isChecked() if checkbox is not None else False

@@ -1,3 +1,3 @@
-"""TwinTag - Verwaltung und Umbenennung von JPG+RAW-Fotopaaren mit frei definierbaren Tags."""
+"""TwinTag - manages and renames photos (JPG+RAW pairs) with freely defined tags."""
 
 __version__ = "0.3.1"

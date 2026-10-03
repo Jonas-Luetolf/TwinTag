@@ -1,12 +1,12 @@
 """
-TwinTag - Haupteinstiegspunkt.
+TwinTag - main entry point.
 
-Aufruf (keine Argumente/Optionen mehr nötig):
+Usage (no arguments/options needed):
 
     twintag
 
-Öffnet das Startfenster (Hub), über das Datenbank und Import-Ordner
-interaktiv per Datei-/Ordner-Dialog ausgewählt werden - siehe
+Opens the launcher hub window, where the database and import folder
+are picked interactively via file/folder dialogs - see
 gui.launcher_window.MainWindow.
 """
 
@@ -24,8 +24,8 @@ def main(argv=None) -> int:
     app = QApplication(sys.argv[:1])
     app.setStyleSheet(STYLESHEET)
 
-    # Das Startfenster kümmert sich selbst um das Schließen seiner
-    # Datenbankverbindung (siehe MainWindow.closeEvent).
+    # The launcher window closes its own database connection itself
+    # (see MainWindow.closeEvent).
     launcher = MainWindow()
     launcher.show()
     return app.exec()

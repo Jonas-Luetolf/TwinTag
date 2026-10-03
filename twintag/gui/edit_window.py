@@ -1,25 +1,22 @@
 """
-Bearbeitungsfenster (EditWindow): eine einzelne Import-/Tagging-Sitzung
-für einen Ordner.
+Editing window (EditWindow): one import/tagging session for a folder.
 
-Wird vom Startfenster (gui.launcher_window.MainWindow) geöffnet, nachdem
-Datenbank und Ordner dort ausgewählt wurden.
+Opened by the launcher window (gui.launcher_window.MainWindow) after a
+database and folder are picked there.
 
-Ablauf:
-1. Ordner scannen, Übersicht anzeigen (OverviewDialog)
-2. Bei Bestätigung: Bilder einzeln durchgehen (ImageViewer), alle
-   definierten Tags erfassen bzw. Bild zum Löschen markieren
-3. Beim Abschluss: Prüfung, ob alle Pflicht-Tags ausgefüllt sind;
-   einmalige Abfrage, welche optionalen Tags in die Dateinamen sollen;
-   Zusammenfassung anzeigen (SummaryDialog)
-4. Bei Bestätigung: Dateien löschen, IDs vergeben, umbenennen,
-   Datenbank aktualisieren
+Flow:
+1. Scan the folder, show an overview (OverviewDialog)
+2. On confirmation: go through images one by one (ImageViewer),
+   capture all defined tags or mark an image for deletion
+3. On finish: check all required tags are filled in; ask once which
+   optional tags should go into filenames; show a summary (SummaryDialog)
+4. On confirmation: delete files, assign IDs, rename, update the DB
 
-Es gibt keine fest einprogrammierten Bild-Attribute (wie früher
-"Loktyp"/"Loknummer") mehr - alle Attribute sind frei definierbare Tags
-(siehe database.models.TagDefinition), die im Startfenster über "Neue Datenbank
-erstellen..." angelegt werden. Damit ist das Tool für beliebige Foto-Kategorien
-verwendbar, nicht nur für Trainspotting.
+No hardcoded image attributes (like the old "Loktyp"/"Loknummer") -
+every attribute is a freely defined tag (see
+database.models.TagDefinition), created in the launcher window via
+"Neue Datenbank erstellen...". So the tool works for any photo
+category, not just trainspotting.
 """
 
 from __future__ import annotations
@@ -57,7 +54,7 @@ from twintag.models.image_pair import ImagePair
 
 
 class EditWindow(QMainWindow):
-    """Ein eigenständiges Fenster für die Bearbeitung genau eines Ordners."""
+    """A self-contained window for editing exactly one folder."""
 
     def __init__(self, db: Database, folder: Path, recursive: bool = False):
         super().__init__()
@@ -67,17 +64,17 @@ class EditWindow(QMainWindow):
 
         self.pairs: List[ImagePair] = []
         self.current_index: int = 0
-        # Undo-Stack: Liste von (pair_index, snapshot_vor_der_aktion)
+        # Undo stack: list of (pair_index, snapshot_before_the_action)
         self._undo_stack: List[tuple[int, dict]] = []
 
-        # {datum: höchste bereits vergebene ID} - stammt von Dateien, die
-        # beim Scan bereits im Zielformat erkannt und NICHT erneut
-        # getaggt wurden (siehe AlreadyFormattedDialog). Neue IDs für
-        # dasselbe Datum schließen daran an, statt bei 1 zu beginnen.
+        # {date: highest already-assigned ID} - comes from files the
+        # scan recognized as already in the target format and that
+        # are NOT being re-tagged (see AlreadyFormattedDialog). New IDs
+        # for that date continue from here instead of starting at 1.
         self.date_offsets: dict = {}
 
-        # Definierte Tags (Pflicht + optional). Werden im Startfenster
-        # über "Neue Datenbank erstellen..." angelegt.
+        # Defined tags (required + optional), created in the launcher
+        # window via "Neue Datenbank erstellen...".
         self.tag_definitions: List[TagDefinition] = self.db.get_tag_definitions()
 
         self.setWindowTitle(f"TwinTag - Bearbeitung: {self.folder.name}")
@@ -86,12 +83,12 @@ class EditWindow(QMainWindow):
         self._build_ui()
         self._setup_shortcuts()
 
-        # Scan erst nach dem Start der Event-Loop ausführen, damit das
-        # Fenster bereits sichtbar ist, wenn der Dialog erscheint.
+        # Scan only after the event loop starts, so the window is
+        # already visible when the dialog appears.
         QTimer.singleShot(0, self.start_workflow)
 
     # ------------------------------------------------------------------ #
-    # UI-Aufbau
+    # UI setup
     # ------------------------------------------------------------------ #
 
     def _build_ui(self) -> None:
@@ -107,10 +104,9 @@ class EditWindow(QMainWindow):
             )
         layout.addWidget(self.viewer, stretch=1)
 
-        # Navigations- und Aktions-Buttons. Diese funktionieren immer,
-        # unabhängig davon, ob der Tastaturfokus gerade in einem
-        # Eingabefeld liegt (dort fangen die Pfeiltasten sonst den
-        # Textcursor statt die Bildnavigation).
+        # Navigation/action buttons. These always work, regardless of
+        # whether keyboard focus is in an input field (where arrow
+        # keys would otherwise move the text cursor instead).
         button_row = QHBoxLayout()
         button_row.setSpacing(10)
 
@@ -134,8 +130,8 @@ class EditWindow(QMainWindow):
 
         layout.addLayout(button_row)
 
-        # Zweite Zeile: Tags vom vorherigen Bild übernehmen (nur aktiv,
-        # wenn es ein vorheriges Bild gibt).
+        # Second row: copy tags from the previous image (only enabled
+        # when there is a previous image).
         button_row_2 = QHBoxLayout()
         button_row_2.setSpacing(10)
 
@@ -185,7 +181,7 @@ class EditWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+Z"), self, activated=self.undo)
 
     # ------------------------------------------------------------------ #
-    # Workflow: Scan + Übersicht
+    # Workflow: scan + overview
     # ------------------------------------------------------------------ #
 
     def start_workflow(self) -> None:
@@ -257,9 +253,9 @@ class EditWindow(QMainWindow):
                 if not already_dialog.should_retag(pair):
                     skip_pairs.append(pair)
 
-        # Übersprungene Dateien fließen NICHT in die Bearbeitung ein
-        # (unverändert auf der Festplatte belassen). Ihre bereits
-        # vergebene ID wird pro Datum als Startwert für neue IDs vorgemerkt.
+        # Skipped files are NOT included in editing (left untouched on
+        # disk). Their existing ID is recorded per date as the start
+        # value for new IDs.
         self.date_offsets = {}
         for pair in skip_pairs:
             if pair.existing_date is None or pair.existing_id is None:
@@ -267,14 +263,13 @@ class EditWindow(QMainWindow):
             current_max = self.date_offsets.get(pair.existing_date, 0)
             self.date_offsets[pair.existing_date] = max(current_max, pair.existing_id)
 
-        # WICHTIG: Zusätzlich auch die höchste bereits vergebene ID pro
-        # Aufnahmetag aus der GESAMTEN Datenbank berücksichtigen - nicht
-        # nur aus dem aktuell gescannten Ordner. Die Datenbank ist global
-        # und kennt alle in früheren Läufen verarbeiteten Fotos, auch
-        # wenn diese inzwischen in einen anderen Ordner verschoben oder
-        # archiviert wurden. Ohne das würden neue Bilder desselben
-        # Aufnahmetags aus einem ANDEREN Import wieder bei ID 1 beginnen
-        # und mit bereits vergebenen IDs kollidieren.
+        # IMPORTANT: also account for the highest ID already assigned
+        # per capture day across the ENTIRE database - not just the
+        # currently scanned folder. The database is global and knows
+        # about every photo processed in past runs, even if since
+        # moved or archived. Without this, new images from the same
+        # capture day in a DIFFERENT import would start at ID 1 again
+        # and collide with already-assigned IDs.
         db_offsets = self._compute_db_date_offsets()
         for date_key, id_value in db_offsets.items():
             self.date_offsets[date_key] = max(
@@ -301,11 +296,10 @@ class EditWindow(QMainWindow):
 
     def _compute_db_date_offsets(self) -> dict:
         """
-        Ermittelt pro Aufnahmetag die höchste bereits in der Datenbank
-        vergebene ID, indem der Dateiname (new_filename) aller bisher
-        verarbeiteten Fotos ausgewertet wird - unabhängig davon, aus
-        welchem Ordner sie ursprünglich importiert wurden oder ob sie
-        inzwischen verschoben/archiviert wurden.
+        Finds the highest ID already assigned per capture day by
+        parsing the filename (new_filename) of every photo processed
+        so far - regardless of which folder it was originally
+        imported from, or whether it has since been moved/archived.
         """
         offsets: dict = {}
         for photo in self.db.get_all_photos():
@@ -317,7 +311,7 @@ class EditWindow(QMainWindow):
         return offsets
 
     # ------------------------------------------------------------------ #
-    # Navigation & Anzeige
+    # Navigation & display
     # ------------------------------------------------------------------ #
 
     def _show_current(self) -> None:
@@ -333,10 +327,10 @@ class EditWindow(QMainWindow):
 
     def save_and_next(self) -> None:
         """
-        ENTER / Pfeil rechts / Button "Speichern & Weiter": speichert die
-        aktuellen Eingaben für das angezeigte Bild (mit Undo-Eintrag) und
-        wechselt danach zum nächsten Bild. Am letzten Bild wird
-        stattdessen gefragt, ob die Bearbeitung abgeschlossen werden soll.
+        ENTER / right arrow / "Speichern & Weiter" button: saves the
+        current input for the shown image (with an undo entry) and
+        moves to the next one. On the last image, asks whether to
+        finish editing instead.
         """
         if not self.pairs:
             return
@@ -354,8 +348,8 @@ class EditWindow(QMainWindow):
     def go_previous(self) -> None:
         if not self.pairs:
             return
-        # Aktuell im Formular stehende Eingaben werden beim Verlassen des
-        # Bildes ebenfalls übernommen, damit keine Tipparbeit verloren geht.
+        # Whatever is currently in the form is saved when leaving the
+        # image too, so no typed input is lost.
         self._sync_fields_to_pair()
         if self.current_index <= 0:
             return
@@ -373,17 +367,17 @@ class EditWindow(QMainWindow):
             self.finish_editing()
 
     # ------------------------------------------------------------------ #
-    # Bearbeitungsaktionen
+    # Editing actions
     # ------------------------------------------------------------------ #
 
     def _sync_fields_to_pair(self) -> None:
-        """Übernimmt die aktuellen Formularwerte in das angezeigte Paar (mit Undo-Eintrag)."""
+        """Copies the current form values into the shown pair (with an undo entry)."""
         if not self.pairs:
             return
         pair = self.pairs[self.current_index]
         tag_values = self.viewer.current_input()
         if tag_values == pair.tag_values:
-            return  # keine Änderung
+            return  # nothing changed
 
         self._undo_stack.append((self.current_index, pair.snapshot()))
 
@@ -392,13 +386,12 @@ class EditWindow(QMainWindow):
 
     def _refresh_all_tag_suggestions(self) -> None:
         """
-        Aktualisiert die Autovervollständigung aller Tag-Felder.
+        Refreshes the autocomplete suggestions for every tag field.
 
-        Kombiniert bereits in der Datenbank gespeicherte Werte (aus
-        früheren Läufen) mit den Werten, die in der AKTUELLEN Sitzung
-        bereits bei anderen Bildern eingegeben wurden - so werden neu
-        eingegebene Werte sofort als Vorschlag für die nächsten Bilder
-        verfügbar, auch bevor irgendetwas final gespeichert wurde.
+        Combines values already stored in the database (past runs)
+        with values entered for other images in the CURRENT session -
+        so newly typed values become suggestions for the next images
+        right away, even before anything is finally saved.
         """
         for tag_def in self.tag_definitions:
             values = set(self.db.get_tag_value_suggestions(tag_def.id))
@@ -410,12 +403,10 @@ class EditWindow(QMainWindow):
 
     def mark_delete_current(self) -> None:
         """
-        DELETE / Button "Zum Löschen markieren": markiert das aktuelle
-        Bild zum Löschen (bzw. hebt die Markierung wieder auf) und
-        wechselt danach direkt zum nächsten Bild - genau wie beim
-        Speichern der Tags über "Speichern & Weiter". Am letzten Bild
-        wird stattdessen gefragt, ob die Bearbeitung abgeschlossen
-        werden soll.
+        DELETE / "Zum Löschen markieren" button: marks the current
+        image for deletion (or unmarks it) and moves straight to the
+        next image - same as saving tags via "Speichern & Weiter". On
+        the last image, asks whether to finish editing instead.
         """
         if not self.pairs:
             return
@@ -439,10 +430,9 @@ class EditWindow(QMainWindow):
 
     def _previous_kept_index(self) -> int:
         """
-        Index des letzten Bildes vor `current_index`, das NICHT zum
-        Löschen markiert ist. -1, falls es kein solches Bild gibt.
-        Zum Löschen markierte Bilder werden übersprungen, weil ihre Tags
-        gleich wieder verworfen würden.
+        Index of the last image before `current_index` that is NOT
+        marked for deletion. -1 if there is none. Images marked for
+        deletion are skipped since their tags would be discarded anyway.
         """
         for i in range(self.current_index - 1, -1, -1):
             if not self.pairs[i].marked_delete:
@@ -451,13 +441,12 @@ class EditWindow(QMainWindow):
 
     def copy_tags_from_previous_and_next(self) -> None:
         """
-        Button "Tags von vorherigem Bild übernehmen & Speichern":
-        übernimmt die Tag-Werte des vorherigen Bildes 1:1 in das aktuell
-        angezeigte Bild, speichert das (mit Undo-Eintrag) und wechselt
-        danach zum nächsten Bild - genau wie bei "Speichern & Weiter".
-        Als "vorheriges Bild" gilt das letzte davorliegende Bild, das
-        nicht zum Löschen markiert ist; markierte Bilder werden
-        übersprungen. Gibt es kein solches Bild, passiert nichts.
+        "Tags von vorherigem Bild übernehmen & Speichern" button: copies
+        the previous image's tag values 1:1 into the currently shown
+        image, saves it (with an undo entry), and moves to the next
+        image - same as "Speichern & Weiter". The "previous image" is
+        the last one before this that isn't marked for deletion;
+        marked images are skipped. Does nothing if there is none.
         """
         if not self.pairs or self.current_index <= 0:
             return
@@ -480,11 +469,11 @@ class EditWindow(QMainWindow):
         self._refresh_all_tag_suggestions()
 
         if self.current_index >= len(self.pairs) - 1:
-            # Wir navigieren nicht weg (letztes Bild) - der Viewer zeigt
-            # sonst noch die alten (leeren) Formularfelder an. Würde
-            # finish_editing() jetzt starten, würde es diese veralteten
-            # Feldwerte auslesen und die gerade kopierten Tags wieder
-            # überschreiben. Deshalb hier explizit den Viewer aktualisieren.
+            # We don't navigate away (last image) - the viewer would
+            # otherwise still show the old (empty) form fields. If
+            # finish_editing() ran now, it would read those stale
+            # values and overwrite the tags just copied. So refresh
+            # the viewer explicitly here.
             self._show_current()
             self.statusBar().showMessage("Tags übernommen und gespeichert.", 1500)
             self._ask_finish_at_end()
@@ -494,7 +483,7 @@ class EditWindow(QMainWindow):
         self.statusBar().showMessage("Tags übernommen und gespeichert.", 1500)
 
     def undo(self) -> None:
-        """CTRL+Z: letzte Aktion rückgängig machen."""
+        """CTRL+Z: undoes the last action."""
         if not self._undo_stack:
             self.statusBar().showMessage("Nichts rückgängig zu machen.", 1500)
             return
@@ -505,19 +494,19 @@ class EditWindow(QMainWindow):
         self.statusBar().showMessage("Letzte Aktion rückgängig gemacht.", 1500)
 
     # ------------------------------------------------------------------ #
-    # Abschluss: Validierung, Zusammenfassung, Löschen, Umbenennen, DB-Update
+    # Finishing: validation, summary, delete, rename, DB update
     # ------------------------------------------------------------------ #
 
     def finish_editing(self, only_processed: bool = False) -> None:
         if not self.pairs:
             return
-        # letzte offene Eingabe noch übernehmen
+        # capture whatever input is still pending
         self._sync_fields_to_pair()
 
         if only_processed:
-            # Nur Bilder berücksichtigen, die bereits angefasst wurden
-            # (Tag eingegeben/gespeichert ODER zum Löschen markiert).
-            # `pair.edited` wird in genau diesen beiden Fällen gesetzt.
+            # Only consider images that were already touched (tag
+            # entered/saved OR marked for deletion). `pair.edited` is
+            # set in exactly those two cases.
             scope_pairs = [p for p in self.pairs if p.edited]
             skipped_pairs = [p for p in self.pairs if not p.edited]
             if not scope_pairs:
@@ -536,9 +525,9 @@ class EditWindow(QMainWindow):
         kept_pairs = [p for p in scope_pairs if not p.marked_delete]
         deleted_pairs = [p for p in scope_pairs if p.marked_delete]
 
-        # Pflicht-Tags prüfen, bevor irgendetwas weiter passiert
-        # (nur für Bilder im aktuellen Umfang - übersprungene, noch nicht
-        # bearbeitete Bilder werden dabei nicht angerührt).
+        # Check required tags before anything else happens (only for
+        # images in the current scope - skipped, not-yet-edited images
+        # aren't touched here).
         missing = renamer.validate_required_tags(kept_pairs, self.tag_definitions)
         if missing:
             first_pair, first_gaps = missing[0]
@@ -559,14 +548,12 @@ class EditWindow(QMainWindow):
             )
             return
 
-        # Einmalige, globale Abfrage: welche OPTIONALEN Tags sollen
-        # zusätzlich in die Dateinamen übernommen werden? Es werden
-        # IMMER ALLE definierten optionalen Tags zur Auswahl angeboten -
-        # unabhängig davon, ob für sie in diesem Durchlauf schon ein Wert
-        # eingegeben wurde (der Benutzer legt damit die Regel für diesen
-        # Tag-Typ grundsätzlich fest). Pflicht-Tags werden automatisch
-        # aufgenommen (siehe renamer.assign_ids_and_new_names) und daher
-        # hier nicht abgefragt.
+        # One global question: which OPTIONAL tags should also go into
+        # filenames? ALL defined optional tags are always offered -
+        # regardless of whether a value was entered for them in this
+        # run (the user is setting the rule for this tag type as a
+        # whole). Required tags are always included (see
+        # renamer.assign_ids_and_new_names) and so aren't asked about here.
         optional_tag_names = [t.name for t in self.tag_definitions if not t.required]
         if optional_tag_names:
             tag_dialog = TagFilenameDialog(optional_tag_names, parent=self)
@@ -575,9 +562,9 @@ class EditWindow(QMainWindow):
             for pair in kept_pairs:
                 pair.tag_include_in_filename.update(choices)
 
-        # Vorläufige neue Dateinamen berechnen (rein im Speicher, keine
-        # Datei wird dabei angefasst) - damit der Dialog exakt zeigen
-        # kann, wie jede Datei nachher heißen wird.
+        # Compute preliminary new filenames (in memory only, no file is
+        # touched) - so the dialog can show exactly what each file
+        # will be named afterwards.
         renamer.assign_ids_and_new_names(
             kept_pairs, self.tag_definitions, date_offsets=self.date_offsets
         )
@@ -614,12 +601,12 @@ class EditWindow(QMainWindow):
         self.close()
 
     def _finalize(self, target_pairs: List[ImagePair]) -> None:
-        # 1. gelöschte Dateien entfernen (nur innerhalb von target_pairs -
-        #    Bilder außerhalb des Umfangs bleiben unangetastet)
+        # 1. remove deleted files (only within target_pairs - images
+        #    outside this scope stay untouched)
         kept_pairs, _deleted_paths = renamer.finalize_pairs(target_pairs)
 
-        # Ursprüngliche Namen/Pfade VOR dem Umbenennen sichern, damit sie
-        # unabhängig vom neuen Dateinamen in der DB nachvollziehbar bleiben.
+        # Save the original names/paths BEFORE renaming, so they stay
+        # traceable in the DB regardless of the new filename.
         original_info = {
             id(pair): {
                 "jpg_name": pair.jpg_path.name if pair.jpg_path else None,
@@ -630,18 +617,17 @@ class EditWindow(QMainWindow):
             for pair in kept_pairs
         }
 
-        # 2. IDs pro Aufnahmetag vergeben (Tag-Auswahl wurde bereits in
-        #    finish_editing() getroffen, hier nur erneut berechnet, damit
-        #    der Zustand konsistent ist, falls sich zwischenzeitlich
-        #    nichts geändert hat)
+        # 2. assign IDs per capture day (the tag choice was already
+        #    made in finish_editing(); recomputed here just to keep
+        #    state consistent in case nothing changed in between)
         renamer.assign_ids_and_new_names(
             kept_pairs, self.tag_definitions, date_offsets=self.date_offsets
         )
 
-        # 3. Dateien umbenennen
+        # 3. rename files
         renamer.rename_pairs_on_disk(kept_pairs)
 
-        # 4. Datenbank aktualisieren
+        # 4. update the database
         now = datetime.now(timezone.utc).isoformat()
         for pair in kept_pairs:
             info = original_info[id(pair)]

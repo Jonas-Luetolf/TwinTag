@@ -1,32 +1,30 @@
 """
-Startfenster (Launcher-Hub) der Anwendung.
+Launcher hub window.
 
-Dies ist das eigentliche "Hauptfenster", das beim Start von TwinTag ohne
-Kommandozeilenargumente erscheint. Es fragt, was man tun möchte, und
-öffnet für jede Aktion ein eigenes Fenster:
+This is the actual "main window" shown when TwinTag starts with no
+command-line arguments. It asks what to do and opens a dedicated
+window per action:
 
-- "Datenbank auswählen": öffnet eine bestehende SQLite-Datenbankdatei
-  (über einen "Datei öffnen"-Dialog), ohne Tags zu definieren.
-- "Neue Datenbank erstellen...": öffnet einen Dialog zum Anlegen einer
-  neuen (oder Ergänzen einer bestehenden) Datenbank inkl. Tag-Definition
-  (Pflicht/Optional). Wird nach dem Erstellen automatisch als aktive
-  Datenbank übernommen.
-- "Ordner importieren": öffnet einen Ordner-Auswahl-Dialog und startet
-  danach die gewohnte Bearbeitung (siehe gui.edit_window.EditWindow) für
-  diesen Ordner mit der aktuell ausgewählten Datenbank.
+- "Datenbank auswählen": opens an existing SQLite database file
+  (via an "open file" dialog), without defining tags.
+- "Neue Datenbank erstellen...": opens a dialog to create a new (or
+  extend an existing) database including tag definitions
+  (required/optional). Becomes the active database automatically.
+- "Ordner importieren": opens a folder picker and starts the usual
+  editing flow (see gui.edit_window.EditWindow) for that folder with
+  the currently selected database.
 
-Dieses Fenster bleibt während der gesamten Anwendungslaufzeit offen und
-dient als Ausgangspunkt - auch während bereits ein oder mehrere
-EditWindow-Fenster geöffnet sind (mehrere Ordner können so nacheinander
-oder parallel importiert werden, ohne TwinTag neu zu starten).
+Stays open for the whole app lifetime as the starting point - even
+while one or more EditWindow instances are open (so multiple folders
+can be imported one after another, or in parallel, without restarting
+TwinTag).
 
-Erweiterbarkeit: Dieses Fenster ist bewusst als Hub mit mehreren
-Karten/Aktionen aufgebaut, damit sich hier später leicht weitere
-Funktionen ergänzen lassen, ohne den Ablauf umzubauen, zum Beispiel:
-- "Fotos durchsuchen/anzeigen" (Suche/Statistik über bereits erfasste
-  Fotos, siehe Database.get_all_photos())
-Diese Funktion ist aktuell NICHT implementiert, nur die Struktur ist
-darauf vorbereitet (siehe Kommentare in _build_ui).
+Extensibility: built deliberately as a hub with several cards/actions,
+so more features can be added later without reworking the flow, e.g.:
+- "Fotos durchsuchen/anzeigen" (search/stats over already-processed
+  photos, see Database.get_all_photos())
+Not implemented yet - only the structure is prepared for it (see
+comments in _build_ui).
 """
 
 from __future__ import annotations
@@ -52,16 +50,15 @@ from twintag.gui.edit_window import EditWindow
 
 
 class MainWindow(QMainWindow):
-    """Startfenster/Hub: Datenbank wählen, Ordner importieren."""
+    """Launcher hub: pick a database, import a folder."""
 
     def __init__(self):
         super().__init__()
         self.db: Optional[Database] = None
         self.db_path: Optional[Path] = None
 
-        # Referenzen auf geöffnete EditWindow-Instanzen müssen gehalten
-        # werden, sonst würde Python/Qt sie vorzeitig einsammeln (garbage
-        # collection), obwohl sie noch sichtbar sind.
+        # Open EditWindow instances must be kept referenced, otherwise
+        # Python/Qt could garbage-collect them while still visible.
         self._edit_windows: List[EditWindow] = []
 
         self.setWindowTitle("TwinTag")
@@ -69,7 +66,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
 
     # ------------------------------------------------------------------ #
-    # UI-Aufbau
+    # UI setup
     # ------------------------------------------------------------------ #
 
     def _build_ui(self) -> None:
@@ -91,7 +88,7 @@ class MainWindow(QMainWindow):
         subtitle.setWordWrap(True)
         layout.addWidget(subtitle)
 
-        # --- Karte: Datenbank ---------------------------------------------
+        # --- Card: database ------------------------------------------------
         db_card = QFrame()
         db_card.setObjectName("card")
         db_card_layout = QVBoxLayout(db_card)
@@ -123,7 +120,7 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(db_card)
 
-        # --- Karte: Aktionen ------------------------------------------------
+        # --- Card: actions --------------------------------------------------
         actions_card = QFrame()
         actions_card.setObjectName("card")
         actions_card_layout = QVBoxLayout(actions_card)
@@ -143,10 +140,9 @@ class MainWindow(QMainWindow):
         self.import_button.clicked.connect(self.import_folder)
         actions_card_layout.addWidget(self.import_button)
 
-        # Platz für spätere Erweiterung, z.B. ein Button
-        # "Fotos durchsuchen/anzeigen" (Suche/Statistik über
-        # Database.get_all_photos()) könnte hier ergänzt werden, sobald
-        # eine Datenbank ausgewählt ist.
+        # Room for a future button, e.g. "Fotos durchsuchen/anzeigen"
+        # (search/stats via Database.get_all_photos()), once a
+        # database is selected.
 
         layout.addWidget(actions_card)
         layout.addStretch(1)
@@ -154,17 +150,16 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
 
     # ------------------------------------------------------------------ #
-    # Aktionen
+    # Actions
     # ------------------------------------------------------------------ #
 
     def select_database(self) -> None:
         """
-        Öffnet einen "Datei öffnen"-Dialog zur Auswahl einer bestehenden
-        SQLite-Datenbankdatei. Bewusst KEIN "Speichern unter"-Dialog:
-        eine neue Datenbank wird ausschließlich über "Neue Datenbank
-        erstellen..." angelegt (dort inkl. Tag-Definition). Wählt man
-        hier eine noch nicht existierende Datei, legt Database() sie zwar
-        an - dann aber ohne Tags.
+        Opens an "open file" dialog to pick an existing SQLite database.
+        Deliberately NOT a "save as" dialog: a new database can only be
+        created via "Neue Datenbank erstellen..." (which also defines
+        tags). Picking a non-existent file here still creates it via
+        Database() - just without any tags.
         """
         path_str, _filter = QFileDialog.getOpenFileName(
             self,
@@ -178,7 +173,7 @@ class MainWindow(QMainWindow):
         new_db_path = Path(path_str)
         try:
             new_db = Database(new_db_path)
-        except Exception as exc:  # noqa: BLE001 - jeder DB-Fehler soll angezeigt werden
+        except Exception as exc:  # noqa: BLE001 - show any DB error to the user
             QMessageBox.critical(
                 self,
                 "Datenbankfehler",
@@ -190,9 +185,9 @@ class MainWindow(QMainWindow):
 
     def create_database(self) -> None:
         """
-        Öffnet den Dialog zum Erstellen einer neuen Datenbank inkl.
-        Tag-Definition. Bei Erfolg wird die neu erstellte Datenbank
-        automatisch als aktive Datenbank übernommen.
+        Opens the dialog for creating a new database including tag
+        definitions. On success, the new database becomes the active
+        one automatically.
         """
         dialog = CreateDatabaseDialog(self)
         if dialog.exec() != CreateDatabaseDialog.Accepted:
@@ -201,9 +196,8 @@ class MainWindow(QMainWindow):
             self._apply_new_database(dialog.created_db, dialog.created_db_path)
 
     def _apply_new_database(self, new_db: Database, new_db_path: Path) -> None:
-        """Übernimmt eine (neu geöffnete/erstellte) Datenbank als aktive Datenbank."""
-        # Alte Verbindung (falls vorhanden) sauber schließen, bevor die
-        # neue übernommen wird.
+        """Makes a (newly opened/created) database the active one."""
+        # Close the old connection (if any) cleanly before switching.
         if self.db is not None and self.db is not new_db:
             self.db.close()
 
@@ -211,8 +205,8 @@ class MainWindow(QMainWindow):
         self.db_path = new_db_path
         self.db_path_label.setText(str(new_db_path))
         self.db_path_label.setObjectName("")
-        # Qt wendet Style-Änderungen über objectName nicht automatisch neu an -
-        # ohne unpolish/polish würde die alte (gedämpfte) Farbe bestehen bleiben.
+        # Qt doesn't re-apply styles for an objectName change on its
+        # own - without unpolish/polish the old (muted) color would stick.
         self.db_path_label.style().unpolish(self.db_path_label)
         self.db_path_label.style().polish(self.db_path_label)
 
@@ -220,7 +214,7 @@ class MainWindow(QMainWindow):
         self.import_button.setToolTip("")
 
     def import_folder(self) -> None:
-        """Öffnet einen Ordner-Dialog und startet danach ein EditWindow dafür."""
+        """Opens a folder picker and starts an EditWindow for it."""
         if self.db is None:
             QMessageBox.information(
                 self, "Keine Datenbank", "Bitte zuerst eine Datenbank ausw\u00e4hlen."
@@ -244,7 +238,7 @@ class MainWindow(QMainWindow):
     # Lifecycle
     # ------------------------------------------------------------------ #
 
-    def closeEvent(self, event) -> None:  # noqa: N802 (Qt-Namenskonvention)
+    def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming convention)
         if self.db is not None:
             self.db.close()
         super().closeEvent(event)

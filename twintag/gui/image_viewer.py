@@ -1,15 +1,12 @@
 """
-Widget zur Anzeige eines einzelnen Bildes (die JPG-Datei, falls
-vorhanden - bei einem RAW-Alleingang wird stattdessen das in der
-RAW-Datei eingebettete Kamera-Vorschaubild per exiftool extrahiert und
-nur im Speicher gehalten, siehe ImageViewer._load_full_pixmap und
-exif_reader.extract_embedded_preview) sowie der zugehörigen
-Eingabefelder.
+Widget that shows one image (the JPG, if present - for a lone RAW, the
+camera preview embedded in the RAW file is extracted via exiftool and
+kept in memory instead, see ImageViewer._load_full_pixmap and
+exif_reader.extract_embedded_preview) plus its tag input fields.
 
-Es gibt keine fest einprogrammierten Felder mehr - für jeden in der
-Datenbank definierten Tag (siehe database.models.TagDefinition) wird
-dynamisch ein Eingabefeld mit Autovervollständigung erzeugt. Pflicht-Tags
-werden im Label mit "*" markiert.
+No hardcoded fields - one input with autocomplete is generated
+dynamically per tag defined in the database (see
+database.models.TagDefinition). Required tags get a "*" in their label.
 """
 
 from __future__ import annotations
@@ -36,27 +33,23 @@ from twintag.models.image_pair import ImagePair
 
 class TagLineEdit(QLineEdit):
     """
-    QLineEdit mit Tab-Vervollständigung: Beim Drücken von TAB wird der
-    aktuelle Text zum besten passenden Vorschlag aus dem angehängten
-    QCompleter vervollständigt (analog zum früheren Verhalten des
-    editierbaren Loktyp-Dropdowns). Ist bereits ein Eintrag im
-    Vorschlags-Popup hervorgehoben, wird dieser übernommen; andernfalls
-    der beste Treffer für den bisher eingegebenen Präfix. Gibt es keinen
-    passenden Vorschlag (oder stimmt der Text bereits exakt), verhält
-    sich TAB wie gewohnt (Fokus wechselt zum nächsten Feld).
+    QLineEdit with Tab-completion: pressing TAB completes the current
+    text to the best match from the attached QCompleter. If a popup
+    entry is already highlighted, that one is used; otherwise the best
+    match for the typed prefix. With no match (or an exact match
+    already), TAB behaves normally (moves focus to the next field).
 
-    Wichtig: Dies wird in `event()`, nicht in `keyPressEvent()`,
-    abgefangen. Qt behandelt Tab/Backtab standardmäßig bereits auf
-    QWidget-Ebene als Fokuswechsel-Anfrage (`focusNextPrevChild`), noch
-    bevor `keyPressEvent()` aufgerufen wird - ein Override von
-    `keyPressEvent()` allein würde für Tab daher nie greifen.
+    Caught in `event()`, not `keyPressEvent()` - Qt already treats
+    Tab/Backtab as a focus-change request at the QWidget level
+    (`focusNextPrevChild`) before `keyPressEvent()` ever runs, so
+    overriding `keyPressEvent()` alone would never catch Tab.
     """
 
-    def event(self, event) -> bool:  # noqa: N802 (Qt-Namenskonvention)
+    def event(self, event) -> bool:  # noqa: N802 (Qt naming convention)
         if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Tab:
             completer = self.completer()
             if completer is not None and self._complete_to_best_match(completer):
-                return True  # Event verbraucht: Fokus bleibt in diesem Feld
+                return True  # event consumed: focus stays in this field
         return super().event(event)
 
     def _complete_to_best_match(self, completer) -> bool:
@@ -73,15 +66,15 @@ class TagLineEdit(QLineEdit):
             return False
 
         self.setText(best_match)
-        self.end(False)  # Cursor ans Ende, ohne Selektion
+        self.end(False)  # cursor to the end, no selection
         popup.hide()
         return True
 
 
 class ImageViewer(QWidget):
-    """Zeigt ein ImagePair an und erlaubt das Bearbeiten aller definierten Tags."""
+    """Shows an ImagePair and lets the user edit all defined tags."""
 
-    # Wird ausgelöst, sobald der Benutzer ein Tag-Feld ändert.
+    # Fires whenever the user changes a tag field.
     field_changed = Signal()
 
     def __init__(
@@ -93,17 +86,16 @@ class ImageViewer(QWidget):
         self._tag_definitions: List[TagDefinition] = tag_definitions or []
         self._tag_fields: Dict[str, QLineEdit] = {}
         self._current_pair: Optional[ImagePair] = None
-        # Cache für das volle (unskalierte) Pixmap des aktuell gezeigten
-        # Paares - vermeidet, bei jedem resizeEvent (z.B. Fenster ziehen)
-        # das Bild erneut von der Festplatte zu laden bzw. bei einem RAW
-        # ohne JPG exiftool erneut für die Vorschau-Extraktion aufzurufen.
-        # Identitätsvergleich (siehe CLAUDE.md Fallstrick 4), nicht `==`.
+        # Cache for the full (unscaled) pixmap of the currently shown
+        # pair - avoids reloading from disk (or re-running exiftool for
+        # a lone RAW's preview) on every resizeEvent (e.g. dragging the
+        # window). Identity comparison (see CLAUDE.md pitfall 4), not `==`.
         self._cached_pixmap_pair: Optional[ImagePair] = None
         self._cached_pixmap: Optional[QPixmap] = None
         self._build_ui()
 
     # ------------------------------------------------------------------ #
-    # UI-Aufbau
+    # UI setup
     # ------------------------------------------------------------------ #
 
     def _build_ui(self) -> None:
@@ -111,7 +103,7 @@ class ImageViewer(QWidget):
         outer_layout.setSpacing(16)
         outer_layout.setContentsMargins(0, 0, 0, 0)
 
-        # --- Karte 1: Bildanzeige + Info ---------------------------------
+        # --- Card 1: image + info -----------------------------------------
         image_card = QFrame()
         image_card.setObjectName("card")
         image_card_layout = QVBoxLayout(image_card)
@@ -133,7 +125,7 @@ class ImageViewer(QWidget):
         image_card_layout.addWidget(self.image_label, stretch=1)
         image_card_layout.addSpacing(8)
 
-        # Info-Bereich (nicht editierbar)
+        # Info section (not editable)
         info_form = QFormLayout()
         info_form.setHorizontalSpacing(20)
         info_form.setVerticalSpacing(14)
@@ -157,7 +149,7 @@ class ImageViewer(QWidget):
 
         outer_layout.addWidget(image_card, stretch=1)
 
-        # --- Karte 2: Tag-Eingabefelder -----------------------------------
+        # --- Card 2: tag input fields --------------------------------------
         tags_card = QFrame()
         tags_card.setObjectName("card")
         tags_card_layout = QVBoxLayout(tags_card)
@@ -188,7 +180,7 @@ class ImageViewer(QWidget):
         outer_layout.addWidget(tags_card)
 
     def _rebuild_tag_fields(self) -> None:
-        # Bestehende Zeilen entfernen
+        # Remove existing rows
         while self.edit_form.rowCount() > 0:
             self.edit_form.removeRow(0)
         self._tag_fields = {}
@@ -205,16 +197,16 @@ class ImageViewer(QWidget):
             self.edit_form.addRow(label, tag_edit)
 
     # ------------------------------------------------------------------ #
-    # Öffentliche API
+    # Public API
     # ------------------------------------------------------------------ #
 
     def set_tag_definitions(self, tag_definitions: List[TagDefinition]) -> None:
-        """Baut die Eingabefelder neu auf, falls sich die Tag-Definitionen ändern."""
+        """Rebuilds the input fields after the tag definitions change."""
         self._tag_definitions = tag_definitions
         self._rebuild_tag_fields()
 
     def set_tag_value_suggestions(self, tag_name: str, values: List[str]) -> None:
-        """Hinterlegt eine Autovervollständigung für ein Tag-Feld."""
+        """Sets the autocomplete suggestions for one tag field."""
         field_widget = self._tag_fields.get(tag_name)
         if field_widget is None:
             return
@@ -223,12 +215,12 @@ class ImageViewer(QWidget):
         field_widget.setCompleter(completer)
 
     def load_pair(self, pair: ImagePair) -> None:
-        """Zeigt das übergebene Bildpaar in der GUI an."""
+        """Shows the given image pair in the UI."""
         self._current_pair = pair
 
-        # Volles Pixmap nur neu laden/extrahieren, wenn sich das Paar
-        # tatsächlich geändert hat - resizeEvent() ruft load_pair() mit
-        # demselben Paar erneut auf, um nur die Skalierung anzupassen.
+        # Only reload/re-extract the full pixmap if the pair actually
+        # changed - resizeEvent() calls load_pair() with the same pair
+        # again just to rescale it.
         if self._cached_pixmap_pair is not pair:
             self._cached_pixmap_pair = pair
             self._cached_pixmap = self._load_full_pixmap(pair)
@@ -239,10 +231,9 @@ class ImageViewer(QWidget):
                     f"Bild konnte nicht geladen werden:\n{pair.jpg_path.name}"
                 )
             else:
-                # RAW-Alleingang ohne extrahierbares Vorschaubild (kein
-                # exiftool verfügbar, oder die Datei enthält keines der
-                # bekannten Preview-Tags). Taggen/Umbenennen funktioniert
-                # trotzdem, nur die Anzeige entfällt.
+                # Lone RAW with no extractable preview (exiftool
+                # missing, or the file has none of the known preview
+                # tags). Tagging/renaming still works, just no preview.
                 self.image_label.setText(
                     f"Keine Vorschau verfügbar (RAW ohne JPG):\n{pair.raw_path.name}"
                 )
@@ -264,10 +255,9 @@ class ImageViewer(QWidget):
 
         self.filename_label.setText(" + ".join(p.name for p in pair.all_paths))
 
-        # Wird lazy nachgeladen (siehe ImagePair.ensure_capture_datetime) -
-        # beim Scan bewusst übersprungen, um bei vielen Bildern nicht auf
-        # hunderte exiftool-Aufrufe warten zu müssen, bevor überhaupt das
-        # erste Bild angezeigt wird.
+        # Loaded lazily (see ImagePair.ensure_capture_datetime) -
+        # skipped during scan on purpose, so a large folder doesn't
+        # need hundreds of exiftool calls before the first image shows.
         pair.ensure_capture_datetime()
         if pair.capture_datetime is not None:
             self.capture_time_label.setText(
@@ -294,11 +284,10 @@ class ImageViewer(QWidget):
     @staticmethod
     def _load_full_pixmap(pair: ImagePair) -> Optional[QPixmap]:
         """
-        Lädt das unskalierte Vorschaubild für `pair`: das JPG, falls
-        vorhanden, sonst das in der RAW-Datei eingebettete
-        Kamera-Vorschaubild (siehe exif_reader.extract_embedded_preview -
-        wird nur im Speicher gehalten, nie auf die Festplatte
-        geschrieben). None, falls nichts davon geklappt hat.
+        Loads the unscaled preview for `pair`: the JPG if present,
+        else the RAW file's embedded camera preview (see
+        exif_reader.extract_embedded_preview - kept in memory only,
+        never written to disk). None if neither worked.
         """
         if pair.jpg_path is not None:
             pixmap = QPixmap(str(pair.jpg_path))
@@ -312,14 +301,14 @@ class ImageViewer(QWidget):
             return None
         return pixmap
 
-    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt-Namenskonvention)
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming convention)
         super().resizeEvent(event)
         if self._current_pair is not None:
-            # Bild bei Größenänderung neu skalieren
+            # Rescale the image on resize
             self.load_pair(self._current_pair)
 
     def current_input(self) -> Dict[str, str]:
-        """Gibt die aktuellen Tag-Werte (Tag-Name -> Wert) aus den Eingabefeldern zurück."""
+        """Current tag values (tag name -> value) from the input fields."""
         return {
             tag_name: field_widget.text().strip()
             for tag_name, field_widget in self._tag_fields.items()
