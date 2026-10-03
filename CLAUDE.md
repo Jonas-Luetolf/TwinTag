@@ -252,8 +252,11 @@ danach aufrufen (siehe `launcher_window.MainWindow._apply_new_database`).
 
 ## Code-Stil
 
-- Kommentare/Docstrings auf Deutsch, Bezeichner (Variablen, Funktionen,
-  Klassen) auf Englisch.
+- Kommentare/Docstrings auf Englisch (knapp, nur das Wesentliche),
+  Bezeichner (Variablen, Funktionen, Klassen) ebenfalls auf Englisch.
+  Ausnahme: alle dem Benutzer angezeigten Strings (QLabel/QMessageBox/
+  setToolTip/setWindowTitle-Texte, Button-Beschriftungen) bleiben
+  Deutsch - das ist die Sprache der Anwendung, kein Kommentar.
 - Dataclasses für Datenmodelle (`models/image_pair.py`,
   `database/models.py`), keine ORM.
 - Kein Threading - `QTimer.singleShot(0, ...)` wird genutzt, um Arbeit
