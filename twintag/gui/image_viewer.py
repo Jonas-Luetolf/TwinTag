@@ -13,14 +13,16 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QEvent, QUrl, Qt, Signal
+from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
     QCompleter,
     QFormLayout,
     QFrame,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -108,9 +110,24 @@ class ImageViewer(QWidget):
         image_card_layout.setContentsMargins(22, 20, 22, 20)
         image_card_layout.setSpacing(12)
 
+        image_heading_row = QHBoxLayout()
         image_heading = QLabel("Bild")
         image_heading.setObjectName("heading")
-        image_card_layout.addWidget(image_heading)
+        image_heading_row.addWidget(image_heading)
+        image_heading_row.addStretch(1)
+
+        self.open_external_button = QPushButton("Im Systembetrachter öffnen")
+        self.open_external_button.setToolTip(
+            "Öffnet das Bild im Standard-Bildbetrachter des Betriebssystems "
+            "(z.B. zum genaueren Zoomen). Bei einem RAW ohne JPG wird die "
+            "RAW-Datei direkt geöffnet - ob der Betrachter sie darstellen "
+            "kann, hängt vom Betriebssystem/den installierten Programmen ab."
+        )
+        self.open_external_button.setEnabled(False)
+        self.open_external_button.clicked.connect(self._open_in_system_viewer)
+        image_heading_row.addWidget(self.open_external_button)
+
+        image_card_layout.addLayout(image_heading_row)
 
         self.image_label = QLabel("Kein Bild geladen")
         self.image_label.setAlignment(Qt.AlignCenter)
@@ -213,6 +230,7 @@ class ImageViewer(QWidget):
     def load_pair(self, pair: ImagePair) -> None:
         """Shows the given image pair in the UI."""
         self._current_pair = pair
+        self.open_external_button.setEnabled(True)
 
         # Only reload/re-extract the full pixmap if the pair actually
         # changed - resizeEvent() calls load_pair() with the same pair
@@ -296,6 +314,20 @@ class ImageViewer(QWidget):
         if not pixmap.loadFromData(preview_bytes):
             return None
         return pixmap
+
+    def _open_in_system_viewer(self) -> None:
+        """
+        Opens the currently shown image in the OS's default image viewer
+        (e.g. for zooming in further than this app's preview allows).
+        QDesktopServices.openUrl() delegates to the platform's own
+        file-association mechanism, so this needs no per-OS branching
+        and works unchanged on Linux, Windows and macOS.
+        """
+        if self._current_pair is None:
+            return
+        QDesktopServices.openUrl(
+            QUrl.fromLocalFile(str(self._current_pair.display_path))
+        )
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming convention)
         super().resizeEvent(event)
