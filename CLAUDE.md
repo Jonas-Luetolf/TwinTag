@@ -49,10 +49,10 @@ QMessageBox.information = staticmethod(lambda *a, **k: None)
 SummaryDialog.exec = lambda self: SummaryDialog.Accepted
 ```
 
-`QTimer.singleShot(0, ...)`-Aufrufe (z.B. `EditWindow.start_workflow`)
-feuern nur, wenn die Event-Loop mindestens einmal tickt - nach dem
-Erzeugen des Fensters `app.processEvents()` aufrufen, sonst bleibt
-`self.pairs` leer.
+`QTimer.singleShot(0, ...)`-Aufrufe feuern nur, wenn die Event-Loop
+mindestens einmal tickt - nach dem Erzeugen des Fensters
+`app.processEvents()` aufrufen (z.B. bevor `start_tab.folder_import_requested`
+per Hand emittiert wird), sonst bleibt `editing_panel.pairs` leer.
 
 ## Paketierung / Build
 
@@ -86,31 +86,58 @@ fuer genau diese Datei.
 
 ## Architektur
 
-Zwei Fenstertypen, bewusst getrennt für Erweiterbarkeit:
+Ein Hauptfenster mit drei Tabs (`QTabWidget`), alle drei bleiben die
+ganze Laufzeit über erzeugt und am Leben - nichts wird pro Sitzung neu
+konstruiert:
 
 ```
 main.py
-  └─ gui/launcher_window.py  MainWindow   ("Hub", bleibt die ganze Laufzeit offen)
-       ├─ select_database()      → Database öffnen/anlegen (ohne Tags)
-       ├─ create_database()      → CreateDatabaseDialog → Database + Tags anlegen
-       └─ import_folder()        → Ordner wählen → öffnet EditWindow
-                                       │
-                                       ▼
-                          gui/edit_window.py  EditWindow
-                          (eine Bearbeitungssitzung für einen Ordner)
+  └─ gui/main_window.py  MainWindow
+       ├─ Tab "Start"        gui/start_tab.py      StartTab
+       │     ├─ select_database()   → Database öffnen/anlegen (ohne Tags)
+       │     ├─ create_database()   → CreateDatabaseDialog → Database + Tags anlegen
+       │     └─ import_folder()     → Ordner wählen → folder_import_requested-Signal
+       │                                                     │
+       │                                                     ▼
+       ├─ Tab "Übersicht"    gui/gallery_tab.py    GalleryTab
+       │     (Kachelansicht aller Bilder der aktuellen Sitzung;
+       │      Doppelklick/„Batch benennen“ → Signale an MainWindow)
+       │
+       └─ Tab "Bearbeiten"   gui/editing_panel.py  EditingPanel
+             (Bild-für-Bild-Erfassung; eine Instanz, wiederverwendet für
+              jede Sitzung über start_session(), nicht pro Ordner neu erzeugt)
 ```
 
-- **`MainWindow`** (launcher_window.py) hält `self._edit_windows: list`
-  als Referenzen gegen Garbage Collection - jedes `EditWindow` muss dort
-  angehängt werden, sonst verschwindet es trotz `show()`.
-- **`EditWindow`** (edit_window.py, ~650 Zeilen, die größte Datei) ist
-  die eigentliche Tagging-Oberfläche: Scan → Übersicht → Bild-für-Bild
-  taggen → Abschluss-Validierung → Umbenennen/Löschen/DB-Schreiben.
-- Beide sind bewusst als **Hub mit Platz für weitere Aktionen** gebaut
-  (Kommentare in `_build_ui` markieren wo). Geplant, aber NICHT
-  implementiert: Such-/Statistikansicht über `Database.get_all_photos()`.
+- `MainWindow._connect_signals()` ist die einzige Stelle, die die drei
+  Tabs verdrahtet (keine Tab-übergreifende Logik in den Tabs selbst).
+  Nur **eine Sitzung** (ein Ordner) ist je aktiv -
+  `StartTab.set_import_enabled(False, ...)` sperrt "Ordner
+  importieren", solange `EditingPanel.has_active_session` wahr ist;
+  `EditingPanel.session_finished` (Signal) hebt die Sperre wieder auf.
+- **`EditingPanel`** (editing_panel.py, ~650 Zeilen, die größte Datei)
+  ist die eigentliche Tagging-Oberfläche: Scan → Übersicht → Bild-für-
+  Bild taggen → Abschluss-Validierung → Umbenennen/Löschen/DB-Schreiben.
+  `start_session(db, folder, recursive)` füllt `self.pairs`, zeigt
+  aber absichtlich noch kein Bild - das übernimmt je nach Einstieg
+  `jump_to_index()` (Doppelklick auf eine Kachel), `start_walkthrough()`
+  ("Bearbeitung starten" in der Übersicht) oder `start_batch(pairs)`
+  ("Batch benennen": Tags des ersten Bildes werden nach dem Speichern
+  per `save_and_next()`/`_finish_batch()` auf alle anderen `pairs`
+  übernommen, danach zurück zur Übersicht über das `batch_finished`-Signal).
+- **`GalleryTab`** zeigt `EditingPanel.pairs` als Kacheln
+  (`QListWidget` im IconMode). Einzel-/Strg-/Umschalt-Klick wählt aus
+  (für Batch-Tagging), Doppelklick positioniert nur den Cursor in
+  `EditingPanel` und wechselt den Tab - der normale Durchklick-Ablauf
+  läuft von dort unverändert weiter. Thumbnails + Status-Badge
+  (getaggt/zum Löschen markiert) kommen aus `gui/thumbnails.py`
+  (`load_full_pixmap`/`make_thumbnail`/`compose_badge`), das dieselbe
+  Lade-Logik wie `ImageViewer` nutzt (kein Duplikat).
+- Alle drei Tabs sind bewusst als **Hub mit Platz für weitere
+  Aktionen** gebaut (Kommentare in `_build_ui` markieren wo). Geplant,
+  aber NICHT implementiert: Such-/Statistikansicht über
+  `Database.get_all_photos()`.
 
-### Datenfluss innerhalb einer EditWindow-Sitzung
+### Datenfluss innerhalb einer EditingPanel-Sitzung
 
 1. `scanner.scan_folder()` liefert `List[ImagePair]` (Laufzeit-Modell,
    NICHT die DB-Klasse `Photo`). JPG+RAW werden über identischen
@@ -141,12 +168,13 @@ main.py
 5. `renamer.delete_marked_pairs()` / `rename_pairs_on_disk()` führen
    die Dateisystemänderungen aus. Reihenfolge ist bewusst: erst löschen,
    dann IDs vergeben, dann umbenennen.
-6. `EditWindow._finalize()` schreibt `Photo`- und `PhotoTag`-Zeilen in
-   die DB.
+6. `EditingPanel._finalize()` schreibt `Photo`- und `PhotoTag`-Zeilen in
+   die DB und leert danach `self.pairs` (Sitzungsende, siehe
+   `session_finished`-Signal).
 
 ### ID-Eindeutigkeit über mehrere Ordner/Sitzungen hinweg
 
-`EditWindow._compute_db_date_offsets()` liest **alle** bisher in der DB
+`EditingPanel._compute_db_date_offsets()` liest **alle** bisher in der DB
 gespeicherten `Photo.new_filename`-Werte, parst sie mit
 `detect_existing_format()` und ermittelt pro Aufnahmedatum die höchste
 vergebene ID - unabhängig davon, aus welchem Ordner sie stammen. Neue
@@ -205,7 +233,7 @@ Dark-Theme-QSS wird global via `app.setStyleSheet(STYLESHEET)` in
 anspricht - bei neuen Widgets wiederverwenden statt neue Regeln zu
 erfinden:
 
-- `QFrame#card` - abgerundetes Panel (Sektionen im Launcher/Viewer)
+- `QFrame#card` - abgerundetes Panel (Sektionen in Start-Tab/Viewer)
 - `QLabel#heading` - fette Abschnittsüberschrift
 - `QLabel#subtleLabel` / `QLabel#rowLabel` - gedämpfter Text (12px bzw.
   14px, für Formular-Zeilenbeschriftungen)
@@ -219,7 +247,7 @@ Tag-Zeile) den Text unsichtbar zusammen. Bei schmalen Buttons
 
 **Falle:** `widget.setObjectName(...)` ändert das Aussehen nicht
 automatisch - `widget.style().unpolish(widget); widget.style().polish(widget)`
-danach aufrufen (siehe `launcher_window.MainWindow._apply_new_database`).
+danach aufrufen (siehe `start_tab.StartTab._apply_new_database`).
 
 ## Bekannte Qt-Fallstricke (bereits gelöst, nicht erneut einbauen)
 
@@ -249,6 +277,14 @@ danach aufrufen (siehe `launcher_window.MainWindow._apply_new_database`).
    eines bestimmten Paares in einer Liste (z.B. um `current_index` zu
    setzen) IMMER Identität prüfen (`p is target`), nie `list.index()`
    oder `==`.
+5. **`QShortcut`-Kontext in `EditingPanel`**: Alle Shortcuts dort
+   (Pfeiltasten, Enter, Entf, Strg+Z) brauchen explizit
+   `setContext(Qt.WidgetWithChildrenShortcut)`. Der Default
+   (`Qt.WindowShortcut`) würde sie im GESAMTEN `MainWindow` aktiv
+   machen, also auch während der Start- oder Übersicht-Tab sichtbar
+   ist - seit alle drei Tabs in einem einzigen Fenster leben, nicht
+   mehr in eigenen `QMainWindow`-Instanzen wie früher, ist das kein
+   theoretisches Problem mehr.
 
 ## Code-Stil
 

@@ -17,9 +17,16 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
 
 ## Funktionsumfang
 
-- Startfenster zum Wählen oder Anlegen einer Datenbank (inkl.
-  Tag-Definition) und Importieren von Ordnern - auch mehrere
-  nacheinander, ohne Neustart.
+- Drei Tabs: **Start** (Datenbank wählen/anlegen inkl. Tag-Definition,
+  Ordner importieren - mehrere Ordner nacheinander, ohne Neustart),
+  **Übersicht** (Explorer-artige Kachelansicht aller importierten
+  Bilder) und **Bearbeiten** (Bild-für-Bild-Tagging).
+- In der Kachelansicht zeigt ein kleines Icon bereits getaggte Bilder,
+  ein rotes Icon zum Löschen vorgemerkte. Mehrere Kacheln auswählen
+  (Strg/Umschalt+Klick) und "Batch benennen" übernimmt die am ersten
+  ausgewählten Bild eingegebenen Tags auf alle anderen - praktisch für
+  mehrere Aufnahmen desselben Motivs. Doppelklick auf eine Kachel
+  öffnet genau dieses Bild im gewohnten Bearbeiten-Ablauf.
 - Erkennt JPG+RAW-Paare automatisch über den Dateinamen. Einzelne
   JPGs oder RAWs funktionieren ebenso; für ein RAW ohne JPG kommt die
   Vorschau aus dem darin eingebetteten Kamera-Vorschaubild.
@@ -79,12 +86,15 @@ Mac-Rechner, per GitHub Actions): [`packaging/README.md`](packaging/README.md).
 twintag
 ```
 
-öffnet das Startfenster: Datenbank auswählen oder neu anlegen (inkl.
-Tag-Definition), danach einen Ordner importieren. Das öffnet ein
-Bearbeitungsfenster, in dem du Bild für Bild die Tags ausfüllst oder
-zum Löschen markierst. Vor jeder tatsächlichen Änderung zeigt eine
-Zusammenfassung alle geplanten Löschungen/Umbenennungen zur
-Bestätigung.
+öffnet das Hauptfenster im Tab "Start": Datenbank auswählen oder neu
+anlegen (inkl. Tag-Definition), danach einen Ordner importieren. Das
+wechselt automatisch zum Tab "Übersicht" mit einer Kachelansicht aller
+gefundenen Bilder. Von dort aus entweder "Bearbeitung starten", um sie
+wie gewohnt Bild für Bild zu taggen oder zum Löschen zu markieren,
+oder einzelne Kacheln per Doppelklick gezielt öffnen, oder mehrere
+Kacheln auswählen und per "Batch benennen" gemeinsam taggen. Vor jeder
+tatsächlichen Änderung zeigt eine Zusammenfassung alle geplanten
+Löschungen/Umbenennungen zur Bestätigung.
 
 Tastenkürzel: `Enter`/`→` speichert & geht weiter, `←` zurück, `Entf`
 markiert zum Löschen, `Strg+Z` macht die letzte Aktion rückgängig -
@@ -95,7 +105,7 @@ jede Aktion hat zusätzlich einen gleichwertigen Button.
 ```
 twintag/
 ├── main.py                   # Einstiegspunkt
-├── gui/                       # Startfenster, Bearbeitungsfenster, Dialoge, Theme
+├── gui/                       # Hauptfenster mit 3 Tabs, Dialoge, Theme
 ├── database/                  # SQLite-Zugriff + Datenmodelle
 ├── image_processing/          # Ordner-Scan, EXIF, Umbenennen/Löschen
 └── models/                    # Laufzeit-Datenmodell (im Speicher)

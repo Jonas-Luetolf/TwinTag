@@ -1,7 +1,7 @@
 """
 Widget that shows one image (the JPG, if present - for a lone RAW, the
 camera preview embedded in the RAW file is extracted via exiftool and
-kept in memory instead, see ImageViewer._load_full_pixmap and
+kept in memory instead, see gui.thumbnails.load_full_pixmap and
 exif_reader.extract_embedded_preview) plus its tag input fields.
 
 No hardcoded fields - one input with autocomplete is generated
@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from twintag.database.models import TagDefinition
-from twintag.image_processing.exif_reader import extract_embedded_preview
+from twintag.gui.thumbnails import load_full_pixmap
 from twintag.models.image_pair import ImagePair
 
 
@@ -237,7 +237,7 @@ class ImageViewer(QWidget):
         # again just to rescale it.
         if self._cached_pixmap_pair is not pair:
             self._cached_pixmap_pair = pair
-            self._cached_pixmap = self._load_full_pixmap(pair)
+            self._cached_pixmap = load_full_pixmap(pair)
 
         if self._cached_pixmap is None:
             if pair.jpg_path is not None:
@@ -294,26 +294,6 @@ class ImageViewer(QWidget):
             field_widget.blockSignals(True)
             field_widget.setText(pair.tag_values.get(tag_def.name, ""))
             field_widget.blockSignals(False)
-
-    @staticmethod
-    def _load_full_pixmap(pair: ImagePair) -> Optional[QPixmap]:
-        """
-        Loads the unscaled preview for `pair`: the JPG if present,
-        else the RAW file's embedded camera preview (see
-        exif_reader.extract_embedded_preview - kept in memory only,
-        never written to disk). None if neither worked.
-        """
-        if pair.jpg_path is not None:
-            pixmap = QPixmap(str(pair.jpg_path))
-            return pixmap if not pixmap.isNull() else None
-
-        preview_bytes = extract_embedded_preview(pair.raw_path)
-        if preview_bytes is None:
-            return None
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(preview_bytes):
-            return None
-        return pixmap
 
     def _open_in_system_viewer(self) -> None:
         """

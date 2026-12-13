@@ -3,8 +3,8 @@ Dialog for creating (or extending) a TwinTag database directly from
 the GUI. Asks for a database path and any number of tags (with
 required/optional setting) and creates the database with those tags.
 
-Used by gui.launcher_window.MainWindow: on success, the new database
-becomes the active one automatically (see MainWindow._apply_new_database).
+Used by gui.start_tab.StartTab: on success, the new database becomes
+the active one automatically (see StartTab._apply_new_database).
 """
 
 from __future__ import annotations
