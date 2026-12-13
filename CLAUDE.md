@@ -73,7 +73,9 @@ onedir, `console=False`, viele ungenutzte Qt-Module in `EXCLUDES`).
   Shell-PATH nicht und findet ein extern via Homebrew installiertes
   exiftool daher nie.
 - CI: `.github/workflows/build.yml` baut alle drei bei Tag `v*` bzw.
-  manuell (macOS-Job auf `macos-14` = arm64).
+  manuell (macOS-Job auf `macos-15` = arm64 - `macos-14` wurde von
+  GitHub am 2.11.2026 retiriert, bei künftigen macOS-Runner-
+  Retirements das Label hier und im Workflow synchron aktualisieren).
 
 Der Runtime-Hook `packaging/rthook_path.py` (in `twintag.spec` als
 `runtime_hooks` eingebunden) legt beim Start das Verzeichnis der Binary
