@@ -1,16 +1,21 @@
 """
 Shared pixmap/thumbnail helpers for ImagePair previews.
 
-`load_full_pixmap()` is the single place that knows how to get a
-preview pixmap for a pair (JPG directly, or the camera preview
-embedded in a lone RAW via exiftool) - used by both the full-size
-viewer (gui.image_viewer.ImageViewer) and the tile gallery
-(gui.gallery_tab.GalleryTab) so there is only one code path to
-maintain.
+`load_full_image()` is the single place that knows how to get a
+preview for a pair (JPG directly, or the camera preview embedded in a
+lone RAW via exiftool). It returns a QImage, not a QPixmap: QImage is
+safe to create/scale on a background thread, QPixmap is NOT (GUI
+thread only) - this matters because gui.thumbnail_loader.ThumbnailLoader
+decodes thumbnails on worker threads to keep the gallery from blocking
+the UI while a folder's previews load. `load_full_pixmap()` is a thin
+GUI-thread convenience wrapper around it for gui.image_viewer.ImageViewer,
+which always runs on the GUI thread already.
 
 Badge compositing (`compose_badge`) draws the small tagged/
 marked-for-deletion indicator used on gallery tiles directly onto a
-copy of the thumbnail pixmap.
+copy of the thumbnail pixmap - this always happens on the GUI thread
+(gui.gallery_tab.GalleryTab, after converting a loaded QImage to
+QPixmap), never inside a worker thread.
 """
 
 from __future__ import annotations
@@ -18,37 +23,47 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPixmap
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen, QPixmap
 
 from twintag.gui.theme import ACCENT, DANGER
 from twintag.image_processing.exif_reader import extract_embedded_preview
 from twintag.models.image_pair import ImagePair
 
 
-def load_full_pixmap(pair: ImagePair) -> Optional[QPixmap]:
+def load_full_image(pair: ImagePair) -> Optional[QImage]:
     """
-    Loads the unscaled preview for `pair`: the JPG if present, else the
-    RAW file's embedded camera preview (kept in memory only, never
-    written to disk). None if neither worked.
+    Loads the unscaled preview for `pair` as a QImage: the JPG if
+    present, else the RAW file's embedded camera preview (kept in
+    memory only, never written to disk). None if neither worked.
+
+    Thread-safe (QImage, not QPixmap) - safe to call from a worker
+    thread, see gui.thumbnail_loader.
     """
     if pair.jpg_path is not None:
-        pixmap = QPixmap(str(pair.jpg_path))
-        return pixmap if not pixmap.isNull() else None
+        image = QImage(str(pair.jpg_path))
+        return image if not image.isNull() else None
 
     preview_bytes = extract_embedded_preview(pair.raw_path)
     if preview_bytes is None:
         return None
-    pixmap = QPixmap()
-    if not pixmap.loadFromData(preview_bytes):
+    image = QImage()
+    if not image.loadFromData(preview_bytes):
         return None
-    return pixmap
+    return image
 
 
-def make_thumbnail(pixmap: QPixmap, size: int) -> QPixmap:
-    """Scales `pixmap` to fit a `size` x `size` square, keeping aspect ratio."""
-    return pixmap.scaled(
-        size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation
-    )
+def load_full_pixmap(pair: ImagePair) -> Optional[QPixmap]:
+    """
+    GUI-thread convenience wrapper around load_full_image() - do not
+    call this from a worker thread (QPixmap is GUI-thread only).
+    """
+    image = load_full_image(pair)
+    return QPixmap.fromImage(image) if image is not None else None
+
+
+def make_thumbnail_image(image: QImage, size: int) -> QImage:
+    """Scales `image` to fit a `size` x `size` square, keeping aspect ratio."""
+    return image.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
 
 
 def compose_badge(pixmap: QPixmap, marked_delete: bool, edited: bool) -> QPixmap:

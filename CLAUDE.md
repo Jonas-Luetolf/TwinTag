@@ -128,10 +128,29 @@ main.py
   (`QListWidget` im IconMode). Einzel-/Strg-/Umschalt-Klick wählt aus
   (für Batch-Tagging), Doppelklick positioniert nur den Cursor in
   `EditingPanel` und wechselt den Tab - der normale Durchklick-Ablauf
-  läuft von dort unverändert weiter. Thumbnails + Status-Badge
-  (getaggt/zum Löschen markiert) kommen aus `gui/thumbnails.py`
-  (`load_full_pixmap`/`make_thumbnail`/`compose_badge`), das dieselbe
-  Lade-Logik wie `ImageViewer` nutzt (kein Duplikat).
+  läuft von dort unverändert weiter. Status-Badge (getaggt/zum Löschen
+  markiert) via `gui/thumbnails.py` (`compose_badge`), immer auf dem
+  GUI-Thread angewendet.
+  - **Thumbnails laden im Hintergrund** (`gui/thumbnail_loader.py`,
+    `ThumbnailLoader`): ein `QThreadPool` mit wenigen Worker-Threads
+    dekodiert pro Bild ein `QImage` (`thumbnails.load_full_image` +
+    `make_thumbnail_image` - für ein RAW ohne JPG inkl. exiftool-
+    Subprozessaufruf). `GalleryTab.refresh()` zeigt Kacheln sofort mit
+    Platzhalter-Icon und ruft `ThumbnailLoader.submit()` pro noch
+    fehlendem Bild auf; `thumbnail_ready(pair_id, QImage|None)` kommt
+    threadsicher auf dem GUI-Thread zurück (Qt verbindet das automatisch
+    als Queued Connection, da Signal-Objekt und Slot in verschiedenen
+    Threads leben), dort erst wird aus dem `QImage` ein `QPixmap`
+    gebaut und das Badge aufgemalt. **Wichtig:** `QPixmap` ist NICHT
+    threadsicher - Worker-Threads dürfen ausschließlich `QImage`
+    anfassen, nie `QPixmap`/`QWidget`. Ein Fortschrittsbalken
+    (`QProgressBar`) zeigt den Ladefortschritt; `_in_flight`
+    verhindert doppelte Submits für dasselbe Bild bei mehrfachem
+    `refresh()` (z.B. schnelles Tab-Wechseln), während noch geladen wird.
+    Das ist eine bewusste, eng begrenzte Ausnahme von der
+    "Kein Threading"-Konvention (siehe Code-Stil) - ohne sie blockiert
+    das Laden vieler Vorschaubilder (insbesondere RAW-exiftool-Aufrufe)
+    die gesamte Oberfläche, auch den "Bearbeiten"-Tab.
 - Alle drei Tabs sind bewusst als **Hub mit Platz für weitere
   Aktionen** gebaut (Kommentare in `_build_ui` markieren wo). Geplant,
   aber NICHT implementiert: Such-/Statistikansicht über
@@ -297,7 +316,12 @@ danach aufrufen (siehe `start_tab.StartTab._apply_new_database`).
   `database/models.py`), keine ORM.
 - Kein Threading - `QTimer.singleShot(0, ...)` wird genutzt, um Arbeit
   nach dem ersten Event-Loop-Tick zu verschieben (z.B. damit ein Fenster
-  sichtbar ist, bevor ein Dialog darüber erscheint).
+  sichtbar ist, bevor ein Dialog darüber erscheint). **Einzige
+  Ausnahme:** `gui/thumbnail_loader.py` (`ThumbnailLoader`, s.o.) -
+  dort explizit nötig, damit das Laden vieler Vorschaubilder nicht die
+  komplette Oberfläche blockiert. Nicht als Präzedenzfall für weiteres
+  Threading nehmen, ohne denselben Bedarf (spürbares Blockieren der
+  GUI) zu haben.
 - Bei Änderungen an `renamer.py` oder `scanner.py`: beide Funktionen
   `assign_ids_and_new_names()` und `detect_existing_format()` müssen
   zueinander passen (derselbe Dateinamens-Regex), sonst erkennt der

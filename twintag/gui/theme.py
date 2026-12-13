@@ -16,6 +16,10 @@ objectName conventions this stylesheet targets:
                                (mint/teal border, like "Datei Auswählen"
                                in the reference design)
 - QPushButton#dangerButton  - button for destructive actions (delete)
+
+The top-level QTabWidget (gui.main_window.MainWindow) is styled to
+match the pill-button look (rounded QTabBar::tab, selected tab
+highlighted like #primaryButton) rather than Qt's default flat tabs.
 """
 
 # Color palette
@@ -120,6 +124,37 @@ QDialogButtonBox QPushButton {{
     min-width: 84px;
 }}
 
+/* ---------- Top-level tabs (same pill shape as buttons) ---------- */
+QTabWidget::pane {{
+    border: none;
+    background-color: {BG};
+    top: -1px;
+}}
+
+QTabBar {{
+    background: transparent;
+}}
+
+QTabBar::tab {{
+    background-color: transparent;
+    border: 1px solid {BORDER};
+    border-radius: 18px;
+    padding: 9px 22px;
+    margin: 4px 4px 8px 4px;
+    color: {TEXT_SECONDARY};
+    font-size: 14px;
+}}
+QTabBar::tab:hover {{
+    border-color: {BORDER_HOVER};
+    color: {TEXT_PRIMARY};
+}}
+QTabBar::tab:selected {{
+    border: 2px solid {ACCENT};
+    color: {ACCENT};
+    font-weight: 600;
+    padding: 8px 22px;
+}}
+
 /* ---------- Input fields ---------- */
 QLineEdit, QComboBox, QTextEdit {{
     background-color: #18181b;
@@ -178,6 +213,20 @@ QCheckBox::indicator:hover {{
 QCheckBox::indicator:checked {{
     background-color: {ACCENT};
     border-color: {ACCENT};
+}}
+
+/* ---------- Progress bar (gallery thumbnail loading) ---------- */
+QProgressBar {{
+    background-color: #18181b;
+    border: 1px solid {BORDER};
+    border-radius: 9px;
+    height: 18px;
+    text-align: center;
+    color: {TEXT_PRIMARY};
+}}
+QProgressBar::chunk {{
+    background-color: {ACCENT};
+    border-radius: 8px;
 }}
 
 /* ---------- Misc ---------- */

@@ -19,26 +19,35 @@ the current editing session (gui.editing_panel.EditingPanel.pairs).
 Each tile shows a thumbnail with a small status badge (see
 gui.thumbnails.compose_badge): red if marked for deletion (takes
 priority), mint/teal if already tagged, nothing otherwise.
+
+Thumbnails load in the BACKGROUND (gui.thumbnail_loader.ThumbnailLoader,
+a small worker-thread pool), not on the GUI thread: tiles appear
+immediately with a placeholder icon and get their real thumbnail as
+soon as a worker finishes decoding it, while the rest of the app -
+including switching straight to "Bearbeiten" and tagging - stays fully
+responsive. A progress bar shows how many are still loading.
 """
 
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QColor, QImage, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from twintag.gui.thumbnails import compose_badge, load_full_pixmap, make_thumbnail
+from twintag.gui.thumbnail_loader import ThumbnailLoader
+from twintag.gui.thumbnails import compose_badge
 from twintag.models.image_pair import ImagePair
 
 _THUMBNAIL_SIZE = 160
@@ -54,12 +63,26 @@ class GalleryTab(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._pairs: List[ImagePair] = []
-        # Thumbnail cache keyed by id(pair) - avoids reloading/re-running
-        # exiftool for a pair whose preview was already generated. Only
-        # the plain thumbnail is cached, never the badge (see
-        # _tile_icon) - the badge reflects live tag/delete state and
+        # Thumbnail cache keyed by id(pair) - avoids redecoding a
+        # pair's preview once a background task has already finished
+        # it. Only the plain thumbnail is cached, never the badge (see
+        # _badged_icon) - the badge reflects live tag/delete state and
         # must be recomposed on every refresh.
         self._thumbnail_cache: Dict[int, QPixmap] = {}
+        # id(pair) -> its QListWidgetItem, for the current refresh()
+        # only - lets a background task's result find its tile again.
+        self._items_by_id: Dict[int, QListWidgetItem] = {}
+        # id(pair)s with a background decode task already submitted
+        # and not yet finished - avoids resubmitting the same pair's
+        # thumbnail task again on every refresh() while it's pending.
+        self._in_flight: set = set()
+        self._pending_thumbnail_count = 0
+        self._total_thumbnail_count = 0
+        self._placeholder_icon = QIcon(self._make_placeholder_pixmap())
+
+        self._loader = ThumbnailLoader(self)
+        self._loader.thumbnail_ready.connect(self._on_thumbnail_ready)
+
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -76,6 +99,12 @@ class GalleryTab(QWidget):
         )
         self.status_label.setObjectName("subtleLabel")
         layout.addWidget(self.status_label)
+
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setFormat("Vorschaubilder werden geladen... %v/%m")
+        self.progress_bar.setTextVisible(True)
+        self.progress_bar.setVisible(False)
+        layout.addWidget(self.progress_bar)
 
         self.list_widget = QListWidget()
         self.list_widget.setViewMode(QListWidget.IconMode)
@@ -113,25 +142,101 @@ class GalleryTab(QWidget):
     # Public API
 
     def refresh(self, pairs: List[ImagePair]) -> None:
-        """Rebuilds the tile list from `pairs` (the current session's images)."""
+        """
+        Rebuilds the tile list from `pairs` (the current session's
+        images). Tiles show immediately with a placeholder icon;
+        thumbnails not yet cached are queued on the background loader
+        (see module docstring) instead of being decoded here.
+        """
         self._pairs = list(pairs)
 
-        # Drop thumbnails for pairs no longer part of the session, so
-        # the cache doesn't grow across sessions.
+        # Drop thumbnails/in-flight bookkeeping for pairs no longer
+        # part of the session, so neither grows unbounded across
+        # sessions. A task already running for one of these still
+        # finishes - _on_thumbnail_ready() simply finds no tile for it
+        # anymore and ignores the result.
         live_ids = {id(p) for p in self._pairs}
         for stale_id in list(self._thumbnail_cache):
             if stale_id not in live_ids:
                 del self._thumbnail_cache[stale_id]
+        self._in_flight &= live_ids
 
         self.list_widget.clear()
+        self._items_by_id = {}
 
         if not self._pairs:
+            self._pending_thumbnail_count = 0
+            self._total_thumbnail_count = 0
             self.status_label.setText(
                 "Keine Bilder geladen - importiere zuerst einen Ordner."
             )
             self.batch_button.setEnabled(False)
+            self._update_progress()
             return
 
+        pending: List[ImagePair] = []
+        for pair in self._pairs:
+            cached = self._thumbnail_cache.get(id(pair))
+            icon = (
+                self._badged_icon(cached, pair)
+                if cached is not None
+                else self._placeholder_icon
+            )
+            if cached is None:
+                pending.append(pair)
+
+            item = QListWidgetItem(icon, pair.stem)
+            item.setToolTip(" + ".join(p.name for p in pair.all_paths))
+            item.setData(Qt.UserRole, id(pair))
+            self.list_widget.addItem(item)
+            self._items_by_id[id(pair)] = item
+
+        self._pending_thumbnail_count = len(pending)
+        self._total_thumbnail_count = len(pending)
+        self._update_status_label()
+        self._update_progress()
+        self._update_batch_button()
+
+        for pair in pending:
+            if id(pair) in self._in_flight:
+                continue  # already queued from a previous refresh(), let it finish
+            self._in_flight.add(id(pair))
+            self._loader.submit(pair, _THUMBNAIL_SIZE)
+
+    # Thumbnails
+
+    @staticmethod
+    def _make_placeholder_pixmap() -> QPixmap:
+        pixmap = QPixmap(_THUMBNAIL_SIZE, _THUMBNAIL_SIZE)
+        pixmap.fill(QColor("#232329"))
+        return pixmap
+
+    @staticmethod
+    def _badged_icon(base_pixmap: QPixmap, pair: ImagePair) -> QIcon:
+        if base_pixmap.isNull():
+            return QIcon()
+        return QIcon(compose_badge(base_pixmap, pair.marked_delete, pair.edited))
+
+    def _on_thumbnail_ready(self, pair_id: int, thumbnail: Optional[QImage]) -> None:
+        self._in_flight.discard(pair_id)
+
+        pixmap = QPixmap.fromImage(thumbnail) if thumbnail is not None else QPixmap()
+        self._thumbnail_cache[pair_id] = pixmap
+
+        item = self._items_by_id.get(pair_id)
+        if item is None:
+            return  # pair no longer part of the current refresh() - nothing to update
+
+        pair = next((p for p in self._pairs if id(p) == pair_id), None)
+        if pair is not None and not pixmap.isNull():
+            item.setIcon(self._badged_icon(pixmap, pair))
+
+        self._pending_thumbnail_count = max(0, self._pending_thumbnail_count - 1)
+        self._update_progress()
+
+    # Status line / progress bar
+
+    def _update_status_label(self) -> None:
         edited_count = sum(1 for p in self._pairs if p.edited and not p.marked_delete)
         delete_count = sum(1 for p in self._pairs if p.marked_delete)
         self.status_label.setText(
@@ -139,31 +244,15 @@ class GalleryTab(QWidget):
             f"{delete_count} zum Löschen markiert."
         )
 
-        for pair in self._pairs:
-            item = QListWidgetItem(self._tile_icon(pair), pair.stem)
-            item.setToolTip(" + ".join(p.name for p in pair.all_paths))
-            item.setData(Qt.UserRole, id(pair))
-            self.list_widget.addItem(item)
-
-        self._update_batch_button()
-
-    # Thumbnails
-
-    def _tile_icon(self, pair: ImagePair) -> QIcon:
-        cache_key = id(pair)
-        base_pixmap = self._thumbnail_cache.get(cache_key)
-        if base_pixmap is None:
-            full_pixmap = load_full_pixmap(pair)
-            base_pixmap = (
-                make_thumbnail(full_pixmap, _THUMBNAIL_SIZE)
-                if full_pixmap is not None
-                else QPixmap()
-            )
-            self._thumbnail_cache[cache_key] = base_pixmap
-
-        if base_pixmap.isNull():
-            return QIcon()
-        return QIcon(compose_badge(base_pixmap, pair.marked_delete, pair.edited))
+    def _update_progress(self) -> None:
+        if self._pending_thumbnail_count <= 0 or self._total_thumbnail_count <= 0:
+            self.progress_bar.setVisible(False)
+            return
+        self.progress_bar.setVisible(True)
+        self.progress_bar.setMaximum(self._total_thumbnail_count)
+        self.progress_bar.setValue(
+            self._total_thumbnail_count - self._pending_thumbnail_count
+        )
 
     # Interaction
 
