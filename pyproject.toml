@@ -1,6 +1,6 @@
 [project]
 name = "twintag"
-version = "0.4.0"
+version = "1.0.0rc1"
 description = "GUI-Anwendung zum Sortieren, Bewerten, Taggen und Umbenennen von Fotos (JPG+RAW)"
 requires-python = ">=3.12"
 readme = "README.md"
