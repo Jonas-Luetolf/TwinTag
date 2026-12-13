@@ -78,6 +78,10 @@ class ImageViewer(QWidget):
 
     # Fires whenever the user changes a tag field.
     field_changed = Signal()
+    # "Exportieren..." clicked - EditingPanel owns the actual file
+    # move/save-dialog logic (see EditingPanel.export_current), this
+    # widget only reports the click.
+    export_requested = Signal()
 
     def __init__(
         self,
@@ -126,6 +130,17 @@ class ImageViewer(QWidget):
         self.open_external_button.setEnabled(False)
         self.open_external_button.clicked.connect(self._open_in_system_viewer)
         image_heading_row.addWidget(self.open_external_button)
+
+        self.export_button = QPushButton("Exportieren...")
+        self.export_button.setToolTip(
+            "Speichert das Bild (bei einem Paar: JPG UND RAW) an einem "
+            "frei wählbaren Ort und entfernt es aus dieser Sitzung - für "
+            "Bilder, die behalten, aber nicht umbenannt/gelöscht oder in "
+            "die Datenbank aufgenommen werden sollen."
+        )
+        self.export_button.setEnabled(False)
+        self.export_button.clicked.connect(self.export_requested.emit)
+        image_heading_row.addWidget(self.export_button)
 
         image_card_layout.addLayout(image_heading_row)
 
@@ -231,6 +246,7 @@ class ImageViewer(QWidget):
         """Shows the given image pair in the UI."""
         self._current_pair = pair
         self.open_external_button.setEnabled(True)
+        self.export_button.setEnabled(True)
 
         # Only reload/re-extract the full pixmap if the pair actually
         # changed - resizeEvent() calls load_pair() with the same pair

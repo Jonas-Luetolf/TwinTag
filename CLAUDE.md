@@ -132,6 +132,20 @@ main.py
   `mark_pairs_deleted(pairs)` markiert beliebige Paare direkt (mit
   Undo-Eintrag je Paar, ohne Navigation) - wird von `GalleryTab`s
   Mehrfachauswahl-Löschen benutzt (s.u.), nicht vom Bearbeiten-Tab selbst.
+  `export_current()` (Button "Exportieren..." in `ImageViewer`, neben
+  "Im Systembetrachter öffnen") verschiebt das aktuelle Paar (JPG UND
+  RAW zusammen, via `QFileDialog.getSaveFileName` + `shutil.move`) an
+  einen frei gewählten Ort und entfernt es sofort aus `self.pairs` -
+  für Bilder, die man behalten, aber nicht umbenennen/löschen/in die
+  DB aufnehmen will. Im Gegensatz zu `mark_delete_current()`/`undo()`
+  NICHT rückgängig machbar (echte Dateisystemänderung, kein reiner
+  In-Memory-Zustand) und im Batch-Modus gesperrt (würde den Index, auf
+  den `batch_pairs` zeigt, verschieben). Da dies - anders als
+  Löschen/Markieren - die Länge von `self.pairs` ändert, muss
+  `_undo_stack` dabei explizit nachgeführt werden: Einträge mit dem
+  entfernten Index werden verworfen, alle dahinterliegenden Indizes um
+  1 verringert (sonst würde ein späteres `undo()` das falsche Bild
+  überschreiben).
 - **`GalleryTab`** zeigt `EditingPanel.pairs` als Kacheln
   (`QListWidget` im IconMode). Einzel-/Strg-/Umschalt-Klick wählt aus
   (für Batch-Tagging), Doppelklick positioniert nur den Cursor in

@@ -33,6 +33,7 @@ database.models.TagDefinition), created via gui.create_db_dialog.
 
 from __future__ import annotations
 
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
@@ -40,6 +41,7 @@ from typing import List, Optional
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QFileDialog,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -104,6 +106,7 @@ class EditingPanel(QWidget):
         layout.setSpacing(14)
 
         self.viewer = ImageViewer(self.tag_definitions)
+        self.viewer.export_requested.connect(self.export_current)
         layout.addWidget(self.viewer, stretch=1)
 
         self.batch_info_label = QLabel("")
@@ -420,6 +423,11 @@ class EditingPanel(QWidget):
         if self.batch_pairs is None:
             self.prev_button.setEnabled(self.current_index > 0)
             self.copy_prev_button.setEnabled(self.current_index > 0)
+        else:
+            # load_pair() above unconditionally re-enables it - batch
+            # mode must override that back to disabled (see
+            # _enter_batch_ui).
+            self.viewer.export_button.setEnabled(False)
 
     def save_and_next(self) -> None:
         """
@@ -488,6 +496,10 @@ class EditingPanel(QWidget):
         # shown (first) batch image for deletion, or undoing that, is
         # still useful while batch-tagging is in progress (see
         # mark_delete_current()/undo() for the batch-mode handling).
+        # Export is disabled though: it removes the exported pair from
+        # self.pairs immediately, which would break batch_pairs' index
+        # into self.pairs while a batch is in progress.
+        self.viewer.export_button.setEnabled(False)
         self.finish_button.setEnabled(False)
         self.finish_processed_button.setEnabled(False)
         self.batch_cancel_button.setVisible(True)
@@ -497,6 +509,7 @@ class EditingPanel(QWidget):
         self.save_next_button.setText("Speichern & Weiter ▶ (Enter)")
         self.prev_button.setEnabled(self.current_index > 0)
         self.copy_prev_button.setEnabled(self.current_index > 0)
+        self.viewer.export_button.setEnabled(True)
         self.finish_button.setEnabled(True)
         self.finish_processed_button.setEnabled(True)
         self.batch_cancel_button.setVisible(False)
@@ -591,6 +604,86 @@ class EditingPanel(QWidget):
         self.current_index += 1
         self._show_current()
         self._show_status(message)
+
+    def export_current(self) -> None:
+        """
+        "Exportieren..." button (next to "Im Systembetrachter öffnen"):
+        for images to keep but NOT rename/delete or add to the
+        database - lets the user save the current pair somewhere else
+        via a save dialog, then removes it from this session. For a
+        JPG+RAW pair, both files move to the chosen directory under
+        the same (possibly renamed) stem the user picked, so they stay
+        paired at the new location.
+
+        Not undoable (unlike mark_delete_current/undo) - it's a real
+        filesystem move, not an in-memory change the undo stack could
+        revert.
+        """
+        if not self.pairs or self.batch_pairs is not None:
+            return
+        pair = self.pairs[self.current_index]
+
+        default_path = pair.jpg_path if pair.jpg_path is not None else pair.raw_path
+        target_str, _filter = QFileDialog.getSaveFileName(
+            self, "Bild exportieren...", str(default_path)
+        )
+        if not target_str:
+            return  # dialog cancelled
+
+        target_dir = Path(target_str).parent
+        target_stem = Path(target_str).stem
+
+        moves = []
+        if pair.jpg_path is not None:
+            moves.append((pair.jpg_path, target_dir / (target_stem + pair.jpg_path.suffix)))
+        if pair.raw_path is not None:
+            moves.append((pair.raw_path, target_dir / (target_stem + pair.raw_path.suffix)))
+
+        # The save dialog already asked to overwrite `target_str` itself
+        # if it existed - but for a pair, the SECOND (companion) target
+        # path wasn't covered by that native prompt, so check it here.
+        for source, destination in moves:
+            if destination != Path(target_str) and destination.exists():
+                overwrite = QMessageBox.question(
+                    self,
+                    "Datei existiert bereits",
+                    f"'{destination.name}' existiert bereits am Zielort. "
+                    f"Überschreiben?",
+                )
+                if overwrite != QMessageBox.Yes:
+                    return  # abort entirely - nothing has been moved yet
+
+        try:
+            for source, destination in moves:
+                shutil.move(str(source), str(destination))
+        except OSError as exc:
+            QMessageBox.critical(
+                self, "Fehler beim Exportieren", f"Export fehlgeschlagen: {exc}"
+            )
+            return
+
+        removed_index = self.current_index
+        self.pairs.pop(removed_index)
+        # Undo entries store a list index (see undo()) - removing a pair
+        # shifts everything after it, and any entry for the removed
+        # pair itself is now meaningless (that index holds a different
+        # pair, or none). Without this, a later undo() could silently
+        # restore the wrong image.
+        self._undo_stack = [
+            (index - 1 if index > removed_index else index, snapshot)
+            for index, snapshot in self._undo_stack
+            if index != removed_index
+        ]
+
+        if not self.pairs:
+            self.current_index = 0
+            self._show_status("Bild exportiert. Keine Bilder mehr in dieser Sitzung.")
+            self.session_finished.emit()
+            return
+
+        self.current_index = min(self.current_index, len(self.pairs) - 1)
+        self._show_current()
+        self._show_status("Bild exportiert und aus dieser Sitzung entfernt.")
 
     def _previous_kept_index(self) -> int:
         """

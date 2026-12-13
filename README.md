@@ -38,6 +38,10 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
   hinweg eindeutig.
 - Markieren zum Löschen, Undo (Strg+Z), vollständige
   Tastatursteuerung mit gleichwertigen Buttons.
+- "Exportieren...": speichert das aktuelle Bild (bei einem Paar JPG
+  UND RAW zusammen) an einem frei wählbaren Ort und entfernt es aus
+  der Sitzung - für Bilder, die man behalten, aber nicht umbenennen/
+  löschen oder in die Datenbank aufnehmen will.
 - "Früh abschliessen": verarbeitet nur bereits bearbeitete Bilder,
   der Rest bleibt unangetastet im Ordner liegen.
 - Automatische Umbenennung nach dem Schema
