@@ -202,6 +202,22 @@ main.py
    die DB und leert danach `self.pairs` (Sitzungsende, siehe
    `session_finished`-Signal).
 
+`EditingPanel._prepare_capture_datetimes()` (vor Schritt 4, direkt vor
+`assign_ids_and_new_names()`) und `_finalize()` (Schritte 5+6) zeigen
+dabei je einen `gui.dialogs.ProgressDialog` - beides kann für viele
+Bilder spürbar dauern (exiftool-Aufrufe für noch nicht angezeigte
+Paare bzw. Datei-I/O + DB-Schreiben) und lief vorher unsichtbar
+blockierend durch. `delete_marked_pairs()`/`rename_pairs_on_disk()`
+nehmen dafür ein optionales `on_progress(done, total)`. Wie beim
+Thumbnail-Fortschrittsbalken **kein eigener Thread** (anders als
+`ThumbnailLoader` - hier gibt es keinen Grund, währenddessen etwas
+anderes im Tool zu tun, der Vorgang MUSS erst fertig werden): die
+Schleifen rufen `ProgressDialog.set_progress()` auf, das intern
+`QApplication.processEvents()` aufruft, damit der Balken trotzdem malt
+statt das Fenster einzufrieren. `_finalize()` schließt den Dialog in
+einem `finally`-Block, auch wenn `OSError` (Löschen/Umbenennen
+fehlgeschlagen) auftritt.
+
 ### ID-Eindeutigkeit über mehrere Ordner/Sitzungen hinweg
 
 `EditingPanel._compute_db_date_offsets()` liest **alle** bisher in der DB
@@ -345,7 +361,13 @@ danach aufrufen (siehe `start_tab.StartTab._apply_new_database`).
   dort explizit nötig, damit das Laden vieler Vorschaubilder nicht die
   komplette Oberfläche blockiert. Nicht als Präzedenzfall für weiteres
   Threading nehmen, ohne denselben Bedarf (spürbares Blockieren der
-  GUI) zu haben.
+  GUI) zu haben. Für Vorgänge, die ohnehin erst fertig werden müssen,
+  bevor irgendetwas anderes im Tool sinnvoll ist (siehe
+  `gui.dialogs.ProgressDialog`, benutzt von `EditingPanel`s
+  `_prepare_capture_datetimes()`/`_finalize()`), reicht dagegen ein
+  `QApplication.processEvents()` pro Fortschrittsschritt auf dem
+  GUI-Thread - kein Thread nötig, nur damit ein Fortschrittsbalken
+  sichtbar mitläuft.
 - Bei Änderungen an `renamer.py` oder `scanner.py`: beide Funktionen
   `assign_ids_and_new_names()` und `detect_existing_format()` müssen
   zueinander passen (derselbe Dateinamens-Regex), sonst erkennt der

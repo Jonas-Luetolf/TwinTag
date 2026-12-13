@@ -53,6 +53,7 @@ from twintag.database.models import Photo, TagDefinition
 from twintag.gui.dialogs import (
     AlreadyFormattedDialog,
     OverviewDialog,
+    ProgressDialog,
     SummaryDialog,
     TagFilenameDialog,
 )
@@ -739,6 +740,11 @@ class EditingPanel(QWidget):
             for pair in kept_pairs:
                 pair.tag_include_in_filename.update(choices)
 
+        # Resolve capture times for any pair that skipped being shown
+        # (see _prepare_capture_datetimes) - assign_ids_and_new_names
+        # needs them for every pair to build the filenames below.
+        self._prepare_capture_datetimes(kept_pairs)
+
         # Compute preliminary new filenames (in memory only, no file is
         # touched) - so the dialog can show exactly what each file
         # will be named afterwards.
@@ -781,64 +787,117 @@ class EditingPanel(QWidget):
         self._undo_stack = []
         self.session_finished.emit()
 
-    def _finalize(self, target_pairs: List[ImagePair]) -> None:
-        # 1. remove deleted files (only within target_pairs - images
-        #    outside this scope stay untouched)
-        kept_pairs, _deleted_paths = renamer.finalize_pairs(target_pairs)
-
-        # Save the original names/paths BEFORE renaming, so they stay
-        # traceable in the DB regardless of the new filename.
-        original_info = {
-            id(pair): {
-                "jpg_name": pair.jpg_path.name if pair.jpg_path else None,
-                "raw_name": pair.raw_path.name if pair.raw_path else None,
-                "jpg_path": str(pair.jpg_path) if pair.jpg_path else None,
-                "raw_path": str(pair.raw_path) if pair.raw_path else None,
-            }
-            for pair in kept_pairs
-        }
-
-        # 2. assign IDs per capture day (the tag choice was already
-        #    made in finish_editing(); recomputed here just to keep
-        #    state consistent in case nothing changed in between)
-        renamer.assign_ids_and_new_names(
-            kept_pairs, self.tag_definitions, date_offsets=self.date_offsets
+    def _prepare_capture_datetimes(self, pairs: List[ImagePair]) -> None:
+        """
+        Pre-resolves pair.capture_datetime for every pair that doesn't
+        have it yet. Normally already cached from being shown in the
+        viewer (ImagePair.ensure_capture_datetime) - only pairs that
+        skipped being shown (e.g. the other images of a batch, or
+        "nur bearbeitete Bilder abschließen") still need it here, which
+        can mean one exiftool subprocess call per such pair.
+        assign_ids_and_new_names() needs every pair's date to build
+        the filenames the summary dialog is about to show, so doing
+        this silently would otherwise freeze the UI right before the
+        summary appears with no feedback at all.
+        """
+        pending = [p for p in pairs if p.capture_datetime is None]
+        if not pending:
+            return
+        progress = ProgressDialog(
+            "Bilder werden vorbereitet...", len(pending), parent=self
         )
+        progress.show()
+        progress.set_progress(0)
+        for index, pair in enumerate(pending, start=1):
+            pair.ensure_capture_datetime()
+            progress.set_progress(index)
+        progress.close()
 
-        # 3. rename files
-        renamer.rename_pairs_on_disk(kept_pairs)
+    def _finalize(self, target_pairs: List[ImagePair]) -> None:
+        deleted_count = sum(1 for p in target_pairs if p.marked_delete)
+        kept_count = len(target_pairs) - deleted_count
+        total_steps = deleted_count + kept_count * 2
 
-        # 4. update the database
-        now = datetime.now(timezone.utc).isoformat()
-        for pair in kept_pairs:
-            info = original_info[id(pair)]
+        progress = ProgressDialog(
+            "Änderungen werden angewendet...", total_steps, parent=self
+        )
+        progress.show()
+        progress.set_progress(0)
 
-            photo = Photo(
-                id=None,
-                original_jpg_name=info["jpg_name"],
-                original_raw_name=info["raw_name"],
-                original_jpg_path=info["jpg_path"],
-                original_raw_path=info["raw_path"],
-                new_filename=pair.new_stem,
-                current_jpg_path=str(pair.jpg_path) if pair.jpg_path else None,
-                current_raw_path=str(pair.raw_path) if pair.raw_path else None,
-                capture_datetime=(
-                    pair.capture_datetime.isoformat()
-                    if pair.capture_datetime
-                    else None
-                ),
-                created=now,
+        try:
+            # 1. remove deleted files (only within target_pairs - images
+            #    outside this scope stay untouched)
+            progress.set_label("Dateien werden gelöscht...")
+            kept_pairs, _deleted_paths = renamer.finalize_pairs(
+                target_pairs,
+                on_progress=lambda done, _total: progress.set_progress(done),
             )
-            photo_id = self.db.insert_photo(photo)
 
-            for tag_name, value in pair.tag_values.items():
-                value = value.strip()
-                if not value:
-                    continue
-                tag_id = self.db.get_or_create_tag(tag_name)
-                self.db.insert_photo_tag(
-                    photo_id,
-                    tag_id,
-                    value,
-                    pair.tag_include_in_filename.get(tag_name, False),
+            # Save the original names/paths BEFORE renaming, so they
+            # stay traceable in the DB regardless of the new filename.
+            original_info = {
+                id(pair): {
+                    "jpg_name": pair.jpg_path.name if pair.jpg_path else None,
+                    "raw_name": pair.raw_path.name if pair.raw_path else None,
+                    "jpg_path": str(pair.jpg_path) if pair.jpg_path else None,
+                    "raw_path": str(pair.raw_path) if pair.raw_path else None,
+                }
+                for pair in kept_pairs
+            }
+
+            # 2. assign IDs per capture day (the tag choice was already
+            #    made in finish_editing(); recomputed here just to
+            #    keep state consistent in case nothing changed in
+            #    between)
+            renamer.assign_ids_and_new_names(
+                kept_pairs, self.tag_definitions, date_offsets=self.date_offsets
+            )
+
+            # 3. rename files
+            progress.set_label("Dateien werden umbenannt...")
+            renamer.rename_pairs_on_disk(
+                kept_pairs,
+                on_progress=lambda done, _total: progress.set_progress(
+                    deleted_count + done
+                ),
+            )
+
+            # 4. update the database
+            progress.set_label("Datenbank wird aktualisiert...")
+            now = datetime.now(timezone.utc).isoformat()
+            for db_index, pair in enumerate(kept_pairs, start=1):
+                info = original_info[id(pair)]
+
+                photo = Photo(
+                    id=None,
+                    original_jpg_name=info["jpg_name"],
+                    original_raw_name=info["raw_name"],
+                    original_jpg_path=info["jpg_path"],
+                    original_raw_path=info["raw_path"],
+                    new_filename=pair.new_stem,
+                    current_jpg_path=str(pair.jpg_path) if pair.jpg_path else None,
+                    current_raw_path=str(pair.raw_path) if pair.raw_path else None,
+                    capture_datetime=(
+                        pair.capture_datetime.isoformat()
+                        if pair.capture_datetime
+                        else None
+                    ),
+                    created=now,
                 )
+                photo_id = self.db.insert_photo(photo)
+
+                for tag_name, value in pair.tag_values.items():
+                    value = value.strip()
+                    if not value:
+                        continue
+                    tag_id = self.db.get_or_create_tag(tag_name)
+                    self.db.insert_photo_tag(
+                        photo_id,
+                        tag_id,
+                        value,
+                        pair.tag_include_in_filename.get(tag_name, False),
+                    )
+
+                progress.set_progress(deleted_count + kept_count + db_index)
+        finally:
+            progress.close()
