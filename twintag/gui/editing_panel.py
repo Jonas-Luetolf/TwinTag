@@ -388,6 +388,24 @@ class EditingPanel(QWidget):
         self._enter_batch_ui()
         self.jump_to_index(index)
 
+    def mark_pairs_deleted(self, pairs: List[ImagePair], deleted: bool = True) -> None:
+        """
+        Marks every pair in `pairs` as marked_delete = `deleted` (each
+        with its own undo entry) without navigating anywhere - used by
+        GalleryTab's multi-select "Entf" shortcut, so several images
+        can be marked for deletion directly from the tile overview
+        without stepping through the per-image workflow.
+        """
+        for pair in pairs:
+            if pair.marked_delete == deleted:
+                continue
+            index = next((i for i, p in enumerate(self.pairs) if p is pair), None)
+            if index is None:
+                continue
+            self._undo_stack.append((index, pair.snapshot()))
+            pair.marked_delete = deleted
+            pair.edited = True
+
     # Navigation & display
 
     def _show_current(self) -> None:
@@ -465,8 +483,10 @@ class EditingPanel(QWidget):
         )
         self.prev_button.setEnabled(False)
         self.copy_prev_button.setEnabled(False)
-        self.delete_button.setEnabled(False)
-        self.undo_button.setEnabled(False)
+        # Delete/Undo stay enabled on purpose - marking the currently
+        # shown (first) batch image for deletion, or undoing that, is
+        # still useful while batch-tagging is in progress (see
+        # mark_delete_current()/undo() for the batch-mode handling).
         self.finish_button.setEnabled(False)
         self.finish_processed_button.setEnabled(False)
         self.batch_cancel_button.setVisible(True)
@@ -476,8 +496,6 @@ class EditingPanel(QWidget):
         self.save_next_button.setText("Speichern & Weiter ▶ (Enter)")
         self.prev_button.setEnabled(self.current_index > 0)
         self.copy_prev_button.setEnabled(self.current_index > 0)
-        self.delete_button.setEnabled(True)
-        self.undo_button.setEnabled(True)
         self.finish_button.setEnabled(True)
         self.finish_processed_button.setEnabled(True)
         self.batch_cancel_button.setVisible(False)
@@ -541,11 +559,14 @@ class EditingPanel(QWidget):
     def mark_delete_current(self) -> None:
         """
         DELETE / "Zum Löschen markieren" button: marks the current
-        image for deletion (or unmarks it) and moves straight to the
-        next image - same as saving tags via "Speichern & Weiter". On
-        the last image, asks whether to finish editing instead.
+        image for deletion (or unmarks it). Outside batch mode, moves
+        straight to the next image - same as saving tags via
+        "Speichern & Weiter"; on the last image, asks whether to finish
+        editing instead. In batch mode, only toggles the mark on the
+        currently shown (first) batch image and stays put - there is
+        no "next image" to move to while batch-tagging is in progress.
         """
-        if not self.pairs or self.batch_pairs is not None:
+        if not self.pairs:
             return
         pair = self.pairs[self.current_index]
         self._undo_stack.append((self.current_index, pair.snapshot()))
@@ -555,6 +576,11 @@ class EditingPanel(QWidget):
         message = (
             "Zum Löschen markiert." if pair.marked_delete else "Löschmarkierung entfernt."
         )
+
+        if self.batch_pairs is not None:
+            self._show_current()
+            self._show_status(message)
+            return
 
         if self.current_index >= len(self.pairs) - 1:
             self._show_current()
@@ -620,9 +646,13 @@ class EditingPanel(QWidget):
         self._show_status("Tags übernommen und gespeichert.")
 
     def undo(self) -> None:
-        """CTRL+Z: undoes the last action."""
-        if self.batch_pairs is not None:
-            return
+        """
+        CTRL+Z: undoes the last action. Works during batch mode too
+        (e.g. to undo a delete-mark set on the currently shown batch
+        image, see mark_delete_current) - every undo entry pushed
+        while batch-tagging is in progress targets the same
+        current_index, so this never navigates away from it.
+        """
         if not self._undo_stack:
             self._show_status("Nichts rückgängig zu machen.")
             return

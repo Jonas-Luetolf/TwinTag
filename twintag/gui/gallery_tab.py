@@ -15,6 +15,9 @@ the current editing session (gui.editing_panel.EditingPanel.pairs).
   selected image, then copies its tags onto the rest
   (EditingPanel.start_batch) - see editing_panel.py for the actual
   copy logic; this tab only gathers the selection.
+- Entf/Delete with one or more tiles selected marks all of them for
+  deletion directly (EditingPanel.mark_pairs_deleted) - no need to
+  open "Bearbeiten" just to delete-mark images.
 
 Each tile shows a thumbnail with a small status badge (see
 gui.thumbnails.compose_badge): red if marked for deletion (takes
@@ -33,7 +36,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QIcon, QPixmap
+from PySide6.QtGui import QColor, QImage, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -59,6 +62,7 @@ class GalleryTab(QWidget):
     open_image_requested = Signal(int)
     batch_requested = Signal(list)
     walkthrough_requested = Signal()
+    delete_requested = Signal(list)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -118,6 +122,14 @@ class GalleryTab(QWidget):
         self.list_widget.itemSelectionChanged.connect(self._update_batch_button)
         self.list_widget.itemDoubleClicked.connect(self._on_item_double_clicked)
         layout.addWidget(self.list_widget, stretch=1)
+
+        # Entf marks every currently selected tile for deletion - only
+        # while this tab actually has focus (WidgetWithChildrenShortcut),
+        # same reasoning as EditingPanel's shortcuts (CLAUDE.md pitfall 5).
+        delete_shortcut = QShortcut(
+            QKeySequence(Qt.Key_Delete), self, activated=self._on_delete_shortcut
+        )
+        delete_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
 
         button_row = QHBoxLayout()
         button_row.setSpacing(10)
@@ -278,3 +290,12 @@ class GalleryTab(QWidget):
         # first image" is well-defined and stable.
         selected_pairs = [p for p in self._pairs if id(p) in selected_ids]
         self.batch_requested.emit(selected_pairs)
+
+    def _on_delete_shortcut(self) -> None:
+        selected_ids = {
+            item.data(Qt.UserRole) for item in self.list_widget.selectedItems()
+        }
+        if not selected_ids:
+            return
+        selected_pairs = [p for p in self._pairs if id(p) in selected_ids]
+        self.delete_requested.emit(selected_pairs)

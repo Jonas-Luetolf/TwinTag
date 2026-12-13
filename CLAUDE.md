@@ -124,11 +124,22 @@ main.py
   ("Batch benennen": Tags des ersten Bildes werden nach dem Speichern
   per `save_and_next()`/`_finish_batch()` auf alle anderen `pairs`
   übernommen, danach zurück zur Übersicht über das `batch_finished`-Signal).
+  Während des Batch-Modus bleiben Löschen (`mark_delete_current()`)
+  und Rückgängig (`undo()`) absichtlich aktiv (nur Vor/Zurück/
+  "Tags von vorherigem übernehmen"/Abschluss-Buttons sind gesperrt) -
+  beide wirken dort nur auf das gerade gezeigte (erste) Batch-Bild und
+  navigieren nicht weg, da es im Batch-Modus kein "nächstes Bild" gibt.
+  `mark_pairs_deleted(pairs)` markiert beliebige Paare direkt (mit
+  Undo-Eintrag je Paar, ohne Navigation) - wird von `GalleryTab`s
+  Mehrfachauswahl-Löschen benutzt (s.u.), nicht vom Bearbeiten-Tab selbst.
 - **`GalleryTab`** zeigt `EditingPanel.pairs` als Kacheln
   (`QListWidget` im IconMode). Einzel-/Strg-/Umschalt-Klick wählt aus
   (für Batch-Tagging), Doppelklick positioniert nur den Cursor in
   `EditingPanel` und wechselt den Tab - der normale Durchklick-Ablauf
-  läuft von dort unverändert weiter. Status-Badge (getaggt/zum Löschen
+  läuft von dort unverändert weiter. Entf mit ≥1 ausgewählten Kacheln
+  markiert alle direkt zum Löschen (`delete_requested`-Signal →
+  `MainWindow` → `EditingPanel.mark_pairs_deleted()`), ohne den
+  Bearbeiten-Tab zu öffnen. Status-Badge (getaggt/zum Löschen
   markiert) via `gui/thumbnails.py` (`compose_badge`), immer auf dem
   GUI-Thread angewendet.
   - **Thumbnails laden im Hintergrund** (`gui/thumbnail_loader.py`,
@@ -304,6 +315,19 @@ danach aufrufen (siehe `start_tab.StartTab._apply_new_database`).
    ist - seit alle drei Tabs in einem einzigen Fenster leben, nicht
    mehr in eigenen `QMainWindow`-Instanzen wie früher, ist das kein
    theoretisches Problem mehr.
+6. **Fenstergröße springt beim Tab-Wechsel**: `QTabWidget` (genauer: der
+   interne `QStackedWidget`) bemisst seine Größe nur am GERADE
+   gezeigten Tab, nicht am größten aller Tabs. Auf einer echten
+   Plattform (nicht im Offscreen-Testmodus, der das `propagateSizeHints()`-
+   Mechanismus überspringt - genau diese Funktion warnt deshalb auch in
+   jedem Offscreen-Testlauf) ändert sich dadurch beim Tab-Wechsel
+   sichtbar die Fenstergröße. Fix: `MainWindow._harmonize_tab_sizes()`
+   setzt für alle drei Tabs dieselbe `minimumSize` (das Maximum aller
+   `sizeHint()`s) - Fenster bleibt dadurch beim Wechsel stabil und
+   trotzdem vom Benutzer frei vergrößerbar (kein `setFixedSize()`).
+   **Lässt sich im Offscreen-Test NICHT reproduzieren/verifizieren**
+   (die Warnung bestätigt nur, dass der Mechanismus dort fehlt) - bei
+   Änderungen an Tab-Inhalten/-Größen manuell per `twintag` prüfen.
 
 ## Code-Stil
 

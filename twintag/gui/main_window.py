@@ -47,6 +47,8 @@ class MainWindow(QMainWindow):
         self.gallery_tab = GalleryTab()
         self.editing_panel = EditingPanel()
 
+        self._harmonize_tab_sizes()
+
         self.tabs = QTabWidget()
         self.tabs.addTab(self.start_tab, "Start")
         self.tabs.addTab(self.gallery_tab, "Übersicht")
@@ -54,6 +56,24 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.tabs)
 
         self._connect_signals()
+
+    def _harmonize_tab_sizes(self) -> None:
+        """
+        A QTabWidget's content area (internally a QStackedWidget) sizes
+        itself from the CURRENTLY shown page only, not the largest of
+        all pages. On a real platform (not the offscreen test platform,
+        which skips this propagation) that makes the whole window
+        visibly shrink/grow every time the user switches to a tab with
+        a different natural size. Giving every tab page the same
+        minimum size - the largest sizeHint among them - keeps the
+        window's size stable across tab switches while it stays
+        user-resizable (unlike setFixedSize()).
+        """
+        tabs = (self.start_tab, self.gallery_tab, self.editing_panel)
+        max_width = max(tab.sizeHint().width() for tab in tabs)
+        max_height = max(tab.sizeHint().height() for tab in tabs)
+        for tab in tabs:
+            tab.setMinimumSize(max_width, max_height)
 
     def _connect_signals(self) -> None:
         self.start_tab.folder_import_requested.connect(
@@ -64,6 +84,7 @@ class MainWindow(QMainWindow):
             self._on_walkthrough_requested
         )
         self.gallery_tab.batch_requested.connect(self._on_batch_requested)
+        self.gallery_tab.delete_requested.connect(self._on_gallery_delete_requested)
 
         self.editing_panel.session_finished.connect(self._on_session_finished)
         self.editing_panel.batch_finished.connect(self._on_batch_finished)
@@ -97,6 +118,10 @@ class MainWindow(QMainWindow):
     def _on_batch_requested(self, pairs: list[ImagePair]) -> None:
         self.editing_panel.start_batch(pairs)
         self.tabs.setCurrentIndex(_EDIT_TAB)
+
+    def _on_gallery_delete_requested(self, pairs: list[ImagePair]) -> None:
+        self.editing_panel.mark_pairs_deleted(pairs)
+        self.gallery_tab.refresh(self.editing_panel.pairs)
 
     # Editing panel -> back to gallery / start
 
