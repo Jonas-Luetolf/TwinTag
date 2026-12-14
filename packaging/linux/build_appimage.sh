@@ -39,8 +39,8 @@ EXIFTOOL_VERSION="13.59"
 EXIFTOOL_URL="https://sourceforge.net/projects/exiftool/files/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz/download"
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
 
-VERSION="$(grep -oE '__version__ *= *"[^"]+"' "${ROOT}/twintag/__init__.py" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
-: "${VERSION:=0.0.0}"
+VERSION="$(sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p' "${ROOT}/twintag/__init__.py")"
+: "${VERSION:?__version__ nicht in twintag/__init__.py gefunden}"
 
 PYTHON="${PYTHON:-python3}"
 
