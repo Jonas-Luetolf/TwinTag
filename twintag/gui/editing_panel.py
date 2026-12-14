@@ -121,17 +121,18 @@ class EditingPanel(QWidget):
         button_row = QHBoxLayout()
         button_row.setSpacing(10)
 
-        self.prev_button = QPushButton("◀ Vorheriges Bild")
+        self.prev_button = QPushButton("◀ Zurück")
         self.prev_button.clicked.connect(self.go_previous)
         button_row.addWidget(self.prev_button)
 
-        self.save_next_button = QPushButton("Speichern & Weiter ▶ (Enter)")
+        self.save_next_button = QPushButton("Weiter ▶ (Enter)")
         self.save_next_button.setObjectName("primaryButton")
         self.save_next_button.clicked.connect(self.save_and_next)
         button_row.addWidget(self.save_next_button)
 
-        self.delete_button = QPushButton("Zum Löschen markieren (Entf)")
+        self.delete_button = QPushButton("Löschen (Entf)")
         self.delete_button.setObjectName("dangerButton")
+        self.delete_button.setToolTip("Zum Löschen markieren")
         self.delete_button.clicked.connect(self.mark_delete_current)
         button_row.addWidget(self.delete_button)
 
@@ -139,7 +140,7 @@ class EditingPanel(QWidget):
         self.undo_button.clicked.connect(self.undo)
         button_row.addWidget(self.undo_button)
 
-        self.batch_cancel_button = QPushButton("Batch-Taggen abbrechen")
+        self.batch_cancel_button = QPushButton("Batch abbrechen")
         self.batch_cancel_button.setVisible(False)
         self.batch_cancel_button.clicked.connect(self._cancel_batch)
         button_row.addWidget(self.batch_cancel_button)
@@ -147,13 +148,11 @@ class EditingPanel(QWidget):
         layout.addLayout(button_row)
 
         # Second row: copy tags from the previous image (only enabled
-        # when there is a previous image).
+        # when there is a previous image) and the two finish actions.
         button_row_2 = QHBoxLayout()
         button_row_2.setSpacing(10)
 
-        self.copy_prev_button = QPushButton(
-            "Tags von vorherigem Bild übernehmen & Speichern"
-        )
+        self.copy_prev_button = QPushButton("Tags übernehmen")
         self.copy_prev_button.setToolTip(
             "Übernimmt die Tag-Werte des vorherigen Bildes 1:1, "
             "speichert direkt und wechselt zum nächsten Bild. Zum "
@@ -163,15 +162,12 @@ class EditingPanel(QWidget):
         self.copy_prev_button.clicked.connect(self.copy_tags_from_previous_and_next)
         button_row_2.addWidget(self.copy_prev_button)
 
-        layout.addLayout(button_row_2)
-
-        self.finish_button = QPushButton("Bearbeitung abschließen")
+        self.finish_button = QPushButton("Abschließen")
+        self.finish_button.setToolTip("Bearbeitung abschließen")
         self.finish_button.clicked.connect(self.finish_editing)
-        layout.addWidget(self.finish_button)
+        button_row_2.addWidget(self.finish_button)
 
-        self.finish_processed_button = QPushButton(
-            "Früh abschließen (nur bereits bearbeitete Bilder)"
-        )
+        self.finish_processed_button = QPushButton("Früh abschließen")
         self.finish_processed_button.setToolTip(
             "Verarbeitet nur Bilder, die bereits getaggt oder zum Löschen "
             "markiert wurden. Noch unberührte Bilder (keine Tags gesetzt) "
@@ -180,7 +176,9 @@ class EditingPanel(QWidget):
         self.finish_processed_button.clicked.connect(
             lambda: self.finish_editing(only_processed=True)
         )
-        layout.addWidget(self.finish_processed_button)
+        button_row_2.addWidget(self.finish_processed_button)
+
+        layout.addLayout(button_row_2)
 
         status_row = QHBoxLayout()
         self.status_label = QLabel("")
@@ -431,7 +429,7 @@ class EditingPanel(QWidget):
 
     def save_and_next(self) -> None:
         """
-        ENTER / right arrow / "Speichern & Weiter" button: saves the
+        ENTER / right arrow / "Weiter" button: saves the
         current input for the shown image (with an undo entry) and
         moves to the next one. On the last image, asks whether to
         finish editing instead.
@@ -488,7 +486,7 @@ class EditingPanel(QWidget):
         )
         self.batch_info_label.setVisible(True)
         self.save_next_button.setText(
-            f"Tags übernehmen & auf {count} Bilder anwenden"
+            f"Auf {count} Bilder anwenden ▶"
         )
         self.prev_button.setEnabled(False)
         self.copy_prev_button.setEnabled(False)
@@ -506,7 +504,7 @@ class EditingPanel(QWidget):
 
     def _exit_batch_ui(self) -> None:
         self.batch_info_label.setVisible(False)
-        self.save_next_button.setText("Speichern & Weiter ▶ (Enter)")
+        self.save_next_button.setText("Weiter ▶ (Enter)")
         self.prev_button.setEnabled(self.current_index > 0)
         self.copy_prev_button.setEnabled(self.current_index > 0)
         self.viewer.export_button.setEnabled(True)
@@ -572,10 +570,10 @@ class EditingPanel(QWidget):
 
     def mark_delete_current(self) -> None:
         """
-        DELETE / "Zum Löschen markieren" button: marks the current
+        DELETE / "Löschen" button: marks the current
         image for deletion (or unmarks it). Outside batch mode, moves
         straight to the next image - same as saving tags via
-        "Speichern & Weiter"; on the last image, asks whether to finish
+        "Weiter"; on the last image, asks whether to finish
         editing instead. In batch mode, only toggles the mark on the
         currently shown (first) batch image and stays put - there is
         no "next image" to move to while batch-tagging is in progress.
@@ -607,7 +605,7 @@ class EditingPanel(QWidget):
 
     def export_current(self) -> None:
         """
-        "Exportieren..." button (next to "Im Systembetrachter öffnen"):
+        "Exportieren..." button (next to "Öffnen"):
         for images to keep but NOT rename/delete or add to the
         database - lets the user save the current pair somewhere else
         via a save dialog, then removes it from this session. For a
@@ -698,10 +696,10 @@ class EditingPanel(QWidget):
 
     def copy_tags_from_previous_and_next(self) -> None:
         """
-        "Tags von vorherigem Bild übernehmen & Speichern" button: copies
+        "Tags übernehmen" button: copies
         the previous image's tag values 1:1 into the currently shown
         image, saves it (with an undo entry), and moves to the next
-        image - same as "Speichern & Weiter". The "previous image" is
+        image - same as "Weiter". The "previous image" is
         the last one before this that isn't marked for deletion;
         marked images are skipped. Does nothing if there is none.
         """

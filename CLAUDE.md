@@ -135,7 +135,7 @@ main.py
   Undo-Eintrag je Paar, ohne Navigation) - wird von `GalleryTab`s
   Mehrfachauswahl-Löschen benutzt (s.u.), nicht vom Bearbeiten-Tab selbst.
   `export_current()` (Button "Exportieren..." in `ImageViewer`, neben
-  "Im Systembetrachter öffnen") verschiebt das aktuelle Paar (JPG UND
+  "Öffnen") verschiebt das aktuelle Paar (JPG UND
   RAW zusammen, via `QFileDialog.getSaveFileName` + `shutil.move`) an
   einen frei gewählten Ort und entfernt es sofort aus `self.pairs` -
   für Bilder, die man behalten, aber nicht umbenennen/löschen/in die

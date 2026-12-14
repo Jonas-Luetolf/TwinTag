@@ -120,7 +120,7 @@ class ImageViewer(QWidget):
         image_heading_row.addWidget(image_heading)
         image_heading_row.addStretch(1)
 
-        self.open_external_button = QPushButton("Im Systembetrachter öffnen")
+        self.open_external_button = QPushButton("Öffnen")
         self.open_external_button.setToolTip(
             "Öffnet das Bild im Standard-Bildbetrachter des Betriebssystems "
             "(z.B. zum genaueren Zoomen). Bei einem RAW ohne JPG wird die "
