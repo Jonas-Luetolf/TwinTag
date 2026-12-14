@@ -347,19 +347,17 @@ danach aufrufen (siehe `start_tab.StartTab._apply_new_database`).
    ist - seit alle drei Tabs in einem einzigen Fenster leben, nicht
    mehr in eigenen `QMainWindow`-Instanzen wie früher, ist das kein
    theoretisches Problem mehr.
-6. **Fenstergröße springt beim Tab-Wechsel**: `QTabWidget` (genauer: der
-   interne `QStackedWidget`) bemisst seine Größe nur am GERADE
-   gezeigten Tab, nicht am größten aller Tabs. Auf einer echten
-   Plattform (nicht im Offscreen-Testmodus, der das `propagateSizeHints()`-
-   Mechanismus überspringt - genau diese Funktion warnt deshalb auch in
-   jedem Offscreen-Testlauf) ändert sich dadurch beim Tab-Wechsel
-   sichtbar die Fenstergröße. Fix: `MainWindow._harmonize_tab_sizes()`
-   setzt für alle drei Tabs dieselbe `minimumSize` (das Maximum aller
-   `sizeHint()`s) - Fenster bleibt dadurch beim Wechsel stabil und
-   trotzdem vom Benutzer frei vergrößerbar (kein `setFixedSize()`).
-   **Lässt sich im Offscreen-Test NICHT reproduzieren/verifizieren**
-   (die Warnung bestätigt nur, dass der Mechanismus dort fehlt) - bei
-   Änderungen an Tab-Inhalten/-Größen manuell per `twintag` prüfen.
+6. **Fenster größer als Bildschirm / Tab-Leiste oder Buttons abgeschnitten**:
+   Früher setzte `_harmonize_tab_sizes()` für alle Tabs dieselbe große
+   `minimumSize` (Maximum aller `sizeHint()`s, ~907x932) - das erzwang
+   eine Fenster-Mindesthöhe über der Bildschirmhöhe, sodass beim
+   Maximieren die Tab-Leiste und im schwebenden Fenster die Button-Zeile
+   der Übersicht abgeschnitten wurden. Jetzt: Start- und Bearbeiten-Tab
+   stecken in einer `QScrollArea` (`MainWindow._scrollable()`), die
+   Übersicht (Liste mit Stretch, Buttons darunter) nicht - ihre
+   Mindestgröße ist klein. Die Startgröße wird auf den verfügbaren
+   Bildschirm begrenzt. NICHT wieder eine große gemeinsame
+   `minimumSize` setzen.
 
 ## Code-Stil
 

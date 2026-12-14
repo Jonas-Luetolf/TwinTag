@@ -22,7 +22,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QMainWindow, QTabWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QMainWindow,
+    QScrollArea,
+    QTabWidget,
+    QWidget,
+)
 
 from twintag.database.database import Database
 from twintag.gui.editing_panel import EditingPanel
@@ -41,39 +47,33 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("TwinTag")
-        self.resize(1050, 820)
+        available = self.screen().availableGeometry()
+        self.resize(min(1050, available.width()), min(820, available.height() - 60))
 
         self.start_tab = StartTab()
         self.gallery_tab = GalleryTab()
         self.editing_panel = EditingPanel()
 
-        self._harmonize_tab_sizes()
-
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.start_tab, "Start")
+        self.tabs.addTab(self._scrollable(self.start_tab), "Start")
         self.tabs.addTab(self.gallery_tab, "Übersicht")
-        self.tabs.addTab(self.editing_panel, "Bearbeiten")
+        self.tabs.addTab(self._scrollable(self.editing_panel), "Bearbeiten")
         self.setCentralWidget(self.tabs)
 
         self._connect_signals()
 
-    def _harmonize_tab_sizes(self) -> None:
+    def _scrollable(self, page: QWidget) -> QScrollArea:
         """
-        A QTabWidget's content area (internally a QStackedWidget) sizes
-        itself from the CURRENTLY shown page only, not the largest of
-        all pages. On a real platform (not the offscreen test platform,
-        which skips this propagation) that makes the whole window
-        visibly shrink/grow every time the user switches to a tab with
-        a different natural size. Giving every tab page the same
-        minimum size - the largest sizeHint among them - keeps the
-        window's size stable across tab switches while it stays
-        user-resizable (unlike setFixedSize()).
+        Wraps a tab page in a scroll area so its (large) minimum size
+        never forces the window beyond the screen: on small windows the
+        page scrolls instead of being clipped, and the tab bar and the
+        gallery's button row stay reachable at any window size.
         """
-        tabs = (self.start_tab, self.gallery_tab, self.editing_panel)
-        max_width = max(tab.sizeHint().width() for tab in tabs)
-        max_height = max(tab.sizeHint().height() for tab in tabs)
-        for tab in tabs:
-            tab.setMinimumSize(max_width, max_height)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.NoFrame)
+        area.setWidget(page)
+        return area
 
     def _connect_signals(self) -> None:
         self.start_tab.folder_import_requested.connect(
