@@ -197,6 +197,7 @@ QListView::item:selected {{
 
 /* ---------- Checkboxes ---------- */
 QCheckBox {{
+    background: transparent;
     color: {TEXT_PRIMARY};
     spacing: 10px;
 }}
