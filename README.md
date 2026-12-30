@@ -17,10 +17,17 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
 
 ## Funktionsumfang
 
-- Drei Tabs: **Start** (Datenbank wählen/anlegen inkl. Tag-Definition,
+- Vier Tabs: **Start** (Datenbank wählen/anlegen inkl. Tag-Definition,
   Ordner importieren - mehrere Ordner nacheinander, ohne Neustart),
   **Übersicht** (Explorer-artige Kachelansicht aller importierten
-  Bilder) und **Bearbeiten** (Bild-für-Bild-Tagging).
+  Bilder), **Bearbeiten** (Bild-für-Bild-Tagging) und **Datenbank**
+  (erfasste Bilder ansehen).
+- Tab "Datenbank" (nur lesend): zeigt die Ordner neben der
+  Datenbankdatei, durchsucht Dateinamen und Tag-Werte, filtert über
+  eine Seitenleiste nach Tags und Status (es werden nur Werte
+  angeboten, die zu den übrigen Filtern passen) und prüft, ob die erfassten Dateien noch vorhanden oder
+  verschoben sind. Doppelklick öffnet ein Bild mit der
+  Standardanwendung des Systems.
 - In der Kachelansicht zeigt ein kleines Icon bereits getaggte Bilder,
   ein rotes Icon zum Löschen vorgemerkte. Mehrere Kacheln auswählen
   (Strg/Umschalt+Klick) und "Batch benennen" übernimmt die am ersten
@@ -117,8 +124,8 @@ twintag/
 
 ## Bekannte Einschränkungen
 
-- Keine Such- oder Statistikansicht über bereits erfasste Fotos (das
-  Datenbankschema ist dafür vorbereitet, aber noch nicht genutzt).
+- Keine Statistikansicht. Der Tab "Datenbank" ändert nichts: Tags
+  umbenennen und Bilder neu taggen ist noch nicht möglich.
 - Für ein RAW ohne JPG gibt es nur eine Vorschau, wenn die Datei ein
   eingebettetes Kamera-Vorschaubild enthält.
 - Tags können aktuell nur beim Erstellen der Datenbank definiert
