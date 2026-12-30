@@ -16,11 +16,7 @@ launcher window, now embedded as the first of three tabs:
   set_import_enabled()) - only one folder is edited at a time.
 
 Extensibility: built deliberately as a hub with several cards/actions,
-so more features can be added later without reworking the flow, e.g.:
-- "Fotos durchsuchen/anzeigen" (search/stats over already-processed
-  photos, see Database.get_all_photos())
-Not implemented yet - only the structure is prepared for it (see
-comments in _build_ui).
+so more features can be added later without reworking the flow.
 """
 
 from __future__ import annotations
@@ -50,6 +46,8 @@ class StartTab(QWidget):
     # Emitted when the user picked a folder to import, with the
     # currently active database and the "include subfolders" setting.
     folder_import_requested = Signal(Database, Path, bool)
+    # Emitted whenever another database becomes the active one.
+    database_changed = Signal(Database, Path)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -130,10 +128,6 @@ class StartTab(QWidget):
         self.import_button.clicked.connect(self.import_folder)
         actions_card_layout.addWidget(self.import_button)
 
-        # Room for a future button, e.g. "Fotos durchsuchen/anzeigen"
-        # (search/stats via Database.get_all_photos()), once a
-        # database is selected.
-
         layout.addWidget(actions_card)
         layout.addStretch(1)
 
@@ -198,6 +192,7 @@ class StartTab(QWidget):
 
         self.import_button.setEnabled(True)
         self.import_button.setToolTip("")
+        self.database_changed.emit(new_db, new_db_path)
 
     def import_folder(self) -> None:
         """Opens a folder picker and requests an editing session for it."""

@@ -195,6 +195,33 @@ QListView::item:selected {{
     color: {ACCENT};
 }}
 
+/* ---------- Filter sidebar (database tab) ---------- */
+QTreeWidget {{
+    background-color: {CARD_BG};
+    border: 1px solid #2c2c32;
+    border-radius: 10px;
+    outline: none;
+    padding: 4px;
+}}
+QTreeWidget::item {{
+    padding: 4px 2px;
+}}
+QTreeWidget::indicator {{
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    border: 1px solid {BORDER};
+    background: #18181b;
+}}
+QTreeWidget::indicator:checked {{
+    background-color: {ACCENT};
+    border-color: {ACCENT};
+}}
+QPushButton:checked {{
+    border-color: {ACCENT};
+    color: {ACCENT};
+}}
+
 /* ---------- Checkboxes ---------- */
 QCheckBox {{
     color: {TEXT_PRIMARY};

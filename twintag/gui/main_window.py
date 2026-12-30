@@ -1,11 +1,12 @@
 """
-Top-level window: a single QMainWindow holding three tabs.
+Top-level window: a single QMainWindow holding four tabs.
 
     main.py
       └─ gui/main_window.py  MainWindow
            ├─ Tab "Start"       gui/start_tab.py       StartTab
            ├─ Tab "Übersicht"   gui/gallery_tab.py     GalleryTab
-           └─ Tab "Bearbeiten"  gui/editing_panel.py   EditingPanel
+           ├─ Tab "Bearbeiten"  gui/editing_panel.py   EditingPanel
+           └─ Tab "Datenbank"   gui/inspector_tab.py   InspectorTab
 
 Only one editing session (one imported folder) is active at a time -
 StartTab.import_button is disabled while EditingPanel has pairs loaded
@@ -27,16 +28,18 @@ from PySide6.QtWidgets import QMainWindow, QTabWidget
 from twintag.database.database import Database
 from twintag.gui.editing_panel import EditingPanel
 from twintag.gui.gallery_tab import GalleryTab
+from twintag.gui.inspector_tab import InspectorTab
 from twintag.gui.start_tab import StartTab
 from twintag.models.image_pair import ImagePair
 
 _START_TAB = 0
 _GALLERY_TAB = 1
 _EDIT_TAB = 2
+_DATABASE_TAB = 3
 
 
 class MainWindow(QMainWindow):
-    """Single top-level window holding the Start/Übersicht/Bearbeiten tabs."""
+    """Single top-level window holding the Start/Übersicht/Bearbeiten/Datenbank tabs."""
 
     def __init__(self):
         super().__init__()
@@ -46,6 +49,7 @@ class MainWindow(QMainWindow):
         self.start_tab = StartTab()
         self.gallery_tab = GalleryTab()
         self.editing_panel = EditingPanel()
+        self.inspector_tab = InspectorTab()
 
         self._harmonize_tab_sizes()
 
@@ -53,6 +57,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.start_tab, "Start")
         self.tabs.addTab(self.gallery_tab, "Übersicht")
         self.tabs.addTab(self.editing_panel, "Bearbeiten")
+        self.tabs.addTab(self.inspector_tab, "Datenbank")
         self.setCentralWidget(self.tabs)
 
         self._connect_signals()
@@ -69,7 +74,12 @@ class MainWindow(QMainWindow):
         window's size stable across tab switches while it stays
         user-resizable (unlike setFixedSize()).
         """
-        tabs = (self.start_tab, self.gallery_tab, self.editing_panel)
+        tabs = (
+            self.start_tab,
+            self.gallery_tab,
+            self.editing_panel,
+            self.inspector_tab,
+        )
         max_width = max(tab.sizeHint().width() for tab in tabs)
         max_height = max(tab.sizeHint().height() for tab in tabs)
         for tab in tabs:
@@ -79,6 +89,7 @@ class MainWindow(QMainWindow):
         self.start_tab.folder_import_requested.connect(
             self._on_folder_import_requested
         )
+        self.start_tab.database_changed.connect(self.inspector_tab.set_database)
         self.gallery_tab.open_image_requested.connect(self._on_open_image_requested)
         self.gallery_tab.walkthrough_requested.connect(
             self._on_walkthrough_requested
@@ -141,9 +152,12 @@ class MainWindow(QMainWindow):
     def _on_tab_changed(self, index: int) -> None:
         if index == _GALLERY_TAB:
             self.gallery_tab.refresh(self.editing_panel.pairs)
+        elif index == _DATABASE_TAB:
+            self.inspector_tab.activate()
 
     # Lifecycle
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming convention)
+        self.inspector_tab.shutdown()
         self.start_tab.close_database()
         super().closeEvent(event)
