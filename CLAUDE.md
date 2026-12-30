@@ -129,6 +129,8 @@ main.py
   `StartTab.set_import_enabled(False, ...)` sperrt "Ordner
   importieren", solange `EditingPanel.has_active_session` wahr ist;
   `EditingPanel.session_finished` (Signal) hebt die Sperre wieder auf.
+  Dieselbe Sperre gilt für die beiden Datenbank-Knöpfe: ein Wechsel
+  schließt die Verbindung, in die die Sitzung am Ende schreibt.
 - **`EditingPanel`** (editing_panel.py, ~650 Zeilen, die größte Datei)
   ist die eigentliche Tagging-Oberfläche: Scan → Übersicht → Bild-für-
   Bild taggen → Abschluss-Validierung → Umbenennen/Löschen/DB-Schreiben.
