@@ -119,6 +119,9 @@ main.py
   `image_processing/locator.py` per Dateiname unterhalb der Wurzel.
   Die Suche läuft in einem Worker-Thread (SQLite wird nur auf dem
   GUI-Thread gelesen). Geplant: Tags umbenennen, neu taggen.
+  "Nicht erfasst": Bildpaare ohne DB-Eintrag; der Import läuft über
+  `import_requested` → `start_session(..., only=Dateien)`, damit bereits
+  erfasste Bilder nie doppelt in die DB kommen.
 
 - `MainWindow._connect_signals()` ist die einzige Stelle, die die
   Tabs verdrahtet (keine Tab-übergreifende Logik in den Tabs selbst).

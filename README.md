@@ -27,7 +27,10 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
   eine Seitenleiste nach Tags und Status (es werden nur Werte
   angeboten, die zu den übrigen Filtern passen) und prüft, ob die erfassten Dateien noch vorhanden oder
   verschoben sind. Doppelklick öffnet ein Bild mit der
-  Standardanwendung des Systems.
+  Standardanwendung des Systems. Sortierbar nach Name,
+  Aufnahmezeit oder Tag. "Nicht erfasst" zeigt Bilder ohne
+  Datenbankeintrag; nur diese lassen sich direkt von dort zum Taggen
+  importieren.
 - In der Kachelansicht zeigt ein kleines Icon bereits getaggte Bilder,
   ein rotes Icon zum Löschen vorgemerkte. Mehrere Kacheln auswählen
   (Strg/Umschalt+Klick) und "Batch benennen" übernimmt die am ersten
@@ -124,7 +127,7 @@ twintag/
 
 ## Bekannte Einschränkungen
 
-- Keine Statistikansicht. Der Tab "Datenbank" ändert nichts: Tags
+- Keine Statistikansicht. Der Tab "Datenbank" ändert selbst nichts: Tags
   umbenennen und Bilder neu taggen ist noch nicht möglich.
 - Für ein RAW ohne JPG gibt es nur eine Vorschau, wenn die Datei ein
   eingebettetes Kamera-Vorschaubild enthält.
