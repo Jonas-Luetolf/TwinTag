@@ -98,11 +98,12 @@ class StartTab(QWidget):
         db_card_layout.addWidget(self.select_db_button)
 
         self.create_db_button = QPushButton("Neue Datenbank erstellen...")
-        self.create_db_button.setToolTip(
+        self._create_db_tooltip = (
             "Öffnet einen Dialog zum Anlegen einer neuen Datenbank inkl. "
             "Tag-Definition (Pflicht/Optional) - wird danach automatisch "
             "als aktive Datenbank übernommen."
         )
+        self.create_db_button.setToolTip(self._create_db_tooltip)
         self.create_db_button.clicked.connect(self.create_database)
         db_card_layout.addWidget(self.create_db_button)
 
@@ -216,6 +217,8 @@ class StartTab(QWidget):
         """
         Enables/disables "Ordner importieren" - used by MainWindow to
         enforce that only one editing session is active at a time.
+        Switching the database is locked along with it: that closes the
+        connection the running session writes to when it finishes.
         Has no effect if no database is selected yet (stays disabled
         with its own tooltip in that case).
         """
@@ -223,6 +226,12 @@ class StartTab(QWidget):
             return
         self.import_button.setEnabled(enabled)
         self.import_button.setToolTip(tooltip)
+        self.select_db_button.setEnabled(enabled)
+        self.select_db_button.setToolTip(tooltip)
+        self.create_db_button.setEnabled(enabled)
+        self.create_db_button.setToolTip(
+            self._create_db_tooltip if enabled else tooltip
+        )
 
     # Lifecycle
 
