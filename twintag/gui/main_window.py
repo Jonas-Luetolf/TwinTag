@@ -90,6 +90,7 @@ class MainWindow(QMainWindow):
             self._on_folder_import_requested
         )
         self.start_tab.database_changed.connect(self.inspector_tab.set_database)
+        self.inspector_tab.import_requested.connect(self._on_folder_import_requested)
         self.gallery_tab.open_image_requested.connect(self._on_open_image_requested)
         self.gallery_tab.walkthrough_requested.connect(
             self._on_walkthrough_requested
@@ -102,15 +103,16 @@ class MainWindow(QMainWindow):
 
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
-    # Start tab -> session start
+    # Start/database tab -> session start
 
     def _on_folder_import_requested(
-        self, db: Database, folder: Path, recursive: bool
+        self, db: Database, folder: Path, recursive: bool, only: set | None = None
     ) -> None:
-        started = self.editing_panel.start_session(db, folder, recursive)
+        started = self.editing_panel.start_session(db, folder, recursive, only)
         if not started:
             return
         self.gallery_tab.refresh(self.editing_panel.pairs)
+        self.inspector_tab.set_import_enabled(False)
         self.start_tab.set_import_enabled(
             False, "Zuerst die aktuelle Sitzung abschließen oder beenden."
         )
@@ -143,6 +145,8 @@ class MainWindow(QMainWindow):
     def _on_session_finished(self) -> None:
         self.gallery_tab.refresh(self.editing_panel.pairs)
         self.start_tab.set_import_enabled(True)
+        self.inspector_tab.set_import_enabled(True)
+        self.inspector_tab.invalidate()
         self.tabs.setCurrentIndex(_START_TAB)
 
     # Keep the gallery's badges in sync whenever it becomes visible

@@ -13,8 +13,11 @@ is looked up on disk (image_processing.locator), so missing and moved
 files are visible. Double-click opens an image in the system's default
 application.
 
-Nothing here writes to the database or to files. Renaming tags and
-re-tagging are planned, not implemented.
+Images below the root that belong to no database entry can be listed
+("Nicht erfasst") and handed to a tagging session (import_requested).
+
+The tab itself never writes to the database or to files. Renaming tags
+and re-tagging are planned, not implemented.
 
 Indexing the root and matching the entries runs on a worker thread,
 thumbnails use gui.thumbnail_loader.ThumbnailLoader - each with a
@@ -24,6 +27,7 @@ progress bar. The database itself is only read on the GUI thread
 
 from __future__ import annotations
 
+import re
 from html import escape
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
@@ -31,6 +35,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -47,9 +52,15 @@ from PySide6.QtWidgets import (
 )
 
 from twintag.database.database import Database
+from twintag.database.models import Photo
 from twintag.gui.thumbnail_loader import ThumbnailLoader
 from twintag.gui.theme import ACCENT, DANGER
 from twintag.image_processing import locator
+from twintag.image_processing.scanner import (
+    JPG_EXTENSIONS,
+    RAW_EXTENSIONS,
+    SUPPORTED_EXTENSIONS,
+)
 from twintag.models.image_pair import ImagePair
 
 _THUMBNAIL_SIZE = 160
@@ -68,6 +79,12 @@ _STATUS_MISSING = "Fehlt (ganz oder teilweise)"
 _STATUS_MOVED = "Verschoben"
 _STATUSES = (_STATUS_COMPLETE, _STATUS_MISSING, _STATUS_MOVED)
 
+# Sort modes; tag modes carry the tag name instead
+_SORT_NAME = ("name", False)
+_SORT_NAME_DESC = ("name", True)
+_SORT_NEWEST = ("date", True)
+_SORT_OLDEST = ("date", False)
+
 _ENTRY_ROLE = Qt.UserRole
 _FOLDER_ROLE = Qt.UserRole + 1
 
@@ -80,6 +97,43 @@ def _values(entry: locator.LocatedPhoto, key: Optional[str]) -> List[str]:
     if entry.moved:
         states.append(_STATUS_MOVED)
     return states
+
+
+def _natural(text: str) -> list:
+    """Sort key that orders numbers by value ("9" before "016")."""
+    return [
+        int(part) if part.isdigit() else part
+        for part in re.split(r"(\d+)", text.casefold())
+    ]
+
+
+def _find_uncatalogued(
+    index: locator.FolderIndex, entries: List[locator.LocatedPhoto]
+) -> List[locator.LocatedPhoto]:
+    """
+    Images no database entry points to, grouped into JPG/RAW pairs like
+    scanner.scan_folder() does. Wrapped as entries (negative IDs, no
+    tags) so they can be shown like all others.
+    """
+    known = {p for e in entries for p in (e.jpg_path, e.raw_path) if p}
+    groups: Dict[Tuple[Path, str], Dict[str, Path]] = {}
+    for paths in index.files.values():
+        for path in paths:
+            suffix = path.suffix.lower()
+            if suffix in SUPPORTED_EXTENSIONS:
+                kind = "jpg" if suffix in JPG_EXTENSIONS else "raw"
+                groups.setdefault((path.parent, path.stem), {})[kind] = path
+
+    result = []
+    for (_parent, stem), files in sorted(groups.items()):
+        if known.isdisjoint(files.values()):
+            photo = Photo(
+                -len(result) - 1, None, None, None, None, stem, None, None, None, ""
+            )
+            result.append(
+                locator.LocatedPhoto(photo, {}, files.get("jpg"), files.get("raw"))
+            )
+    return result
 
 
 class _ScanSignals(QObject):
@@ -126,6 +180,9 @@ class _ScanTask(QRunnable):
 class InspectorTab(QWidget):
     """Browse, search and filter the loaded database - see module docstring."""
 
+    # Database, folder, include subfolders, set of files to tag
+    import_requested = Signal(Database, Path, bool, object)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._db: Optional[Database] = None
@@ -135,6 +192,8 @@ class InspectorTab(QWidget):
         self._index: Optional[locator.FolderIndex] = None
         self._entries: List[locator.LocatedPhoto] = []
         self._loaded_changes: Optional[int] = None
+        self._uncatalogued: List[locator.LocatedPhoto] = []
+        self._import_enabled = True
 
         self._scan_pool = QThreadPool(self)
         self._scan_pool.setMaxThreadCount(1)
@@ -188,6 +247,11 @@ class InspectorTab(QWidget):
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(lambda _text: self._show())
         search_row.addWidget(self.search_edit, stretch=1)
+        self.sort_box = QComboBox()
+        self.sort_box.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.sort_box.currentIndexChanged.connect(lambda _i: self._show())
+        self._fill_sort_box([])
+        search_row.addWidget(self.sort_box)
         self.filter_button = QPushButton("Filter")
         self.filter_button.setCheckable(True)
         self.filter_button.setChecked(True)
@@ -212,6 +276,20 @@ class InspectorTab(QWidget):
         self.path_label = QLabel()
         self.path_label.setObjectName("rowLabel")
         path_row.addWidget(self.path_label, stretch=1)
+        self.uncatalogued_button = QPushButton()
+        self.uncatalogued_button.setCheckable(True)
+        self.uncatalogued_button.setToolTip(
+            "Bilder in diesem Ordner (inkl. Unterordner) anzeigen, die in "
+            "keinem Datenbankeintrag stehen."
+        )
+        self.uncatalogued_button.setVisible(False)
+        self.uncatalogued_button.toggled.connect(lambda _on: self._show())
+        path_row.addWidget(self.uncatalogued_button)
+        self.import_button = QPushButton()
+        self.import_button.setObjectName("primaryButton")
+        self.import_button.setVisible(False)
+        self.import_button.clicked.connect(self._request_import)
+        path_row.addWidget(self.import_button)
         layout.addLayout(path_row)
 
         self.status_label = QLabel("Keine Datenbank ausgewählt.")
@@ -282,6 +360,8 @@ class InspectorTab(QWidget):
         self.value_search.clear()
         self._selected = {}
         self._expanded = set()
+        self.uncatalogued_button.setChecked(False)
+        self.sort_box.setCurrentIndex(0)
         self.reload_button.setEnabled(True)
         self._reset_results()
 
@@ -289,6 +369,18 @@ class InspectorTab(QWidget):
         """Called when the tab becomes visible: (re)loads if outdated."""
         if self._db is not None and self._db.change_count != self._loaded_changes:
             self.reload()
+
+    def invalidate(self) -> None:
+        """Files may have changed: rescan when the tab is next shown."""
+        self._loaded_changes = None
+
+    def set_import_enabled(self, enabled: bool) -> None:
+        """Only one tagging session can be active at a time."""
+        self._import_enabled = enabled
+        self.import_button.setEnabled(enabled)
+        self.import_button.setToolTip(
+            "" if enabled else "Zuerst die aktuelle Sitzung abschließen oder beenden."
+        )
 
     def shutdown(self) -> None:
         """Stops background work before the application closes."""
@@ -310,6 +402,7 @@ class InspectorTab(QWidget):
         rows = [(p, tags.get(p.id, {})) for p in self._db.get_all_photos()]
         self._sections = [t.name for t in self._db.get_tag_definitions()]
         self._sections.append(_STATUS)
+        self._fill_sort_box(self._sections[:-1])
 
         self.status_label.setText("Ordner wird durchsucht...")
         self.progress_bar.setRange(0, 0)  # total unknown while walking
@@ -334,6 +427,9 @@ class InspectorTab(QWidget):
             self._loader = None
         self._index = None
         self._entries = []
+        self._uncatalogued = []
+        self.uncatalogued_button.setVisible(False)
+        self.import_button.setVisible(False)
         self._pairs = {}
         self._thumbnails = {}
         self._items = {}
@@ -369,6 +465,7 @@ class InspectorTab(QWidget):
         self._scan_task = None
         self._index = index
         self._entries = entries
+        self._uncatalogued = _find_uncatalogued(index, entries)
         self._loader = ThumbnailLoader(self)
         self._loader.thumbnail_ready.connect(self._on_thumbnail_ready)
         if self._folder != self._root and self._folder not in index.folders:
@@ -387,6 +484,9 @@ class InspectorTab(QWidget):
             if key != skip and wanted and wanted.isdisjoint(_values(entry, key)):
                 return False
 
+        return self._matches_text(entry)
+
+    def _matches_text(self, entry: locator.LocatedPhoto) -> bool:
         photo = entry.photo
         text = " ".join(
             filter(
@@ -522,13 +622,32 @@ class InspectorTab(QWidget):
         self.detail_label.clear()
 
         at_root = self._folder == self._root and self._virtual_folder is None
-        self.up_button.setEnabled(not at_root)
+        new = self._uncatalogued_scope()
+        if not new:
+            self.uncatalogued_button.blockSignals(True)
+            self.uncatalogued_button.setChecked(False)
+            self.uncatalogued_button.blockSignals(False)
+        show_new = self.uncatalogued_button.isChecked()
+        self.uncatalogued_button.setVisible(bool(new))
+        self.uncatalogued_button.setText(f"Nicht erfasst ({len(new)})")
+        self.import_button.setVisible(show_new)
+        self.import_button.setText(f"{len(new)} importieren && taggen")
+
+        self.up_button.setEnabled(show_new or not at_root)
         self.path_label.setText(self._location_text())
         self._build_filter_tree()
         self._update_chips()
+        # Tag and status filters don't apply to images without an entry.
+        self.filter_button.setEnabled(not show_new)
+        self.filter_panel.setVisible(not show_new and self.filter_button.isChecked())
+        if show_new:
+            self.chip_label.setVisible(False)
 
         scope = self._scope()
-        if self._is_filtering():
+        if show_new:
+            images = [e for e in new if self._matches_text(e)]
+            summary = f"{len(images)} nicht erfasste Bilder"
+        elif self._is_filtering():
             images = [e for e in scope if self._matches(e)]
             summary = f"{len(images)} Treffer"
         else:
@@ -547,14 +666,66 @@ class InspectorTab(QWidget):
         counted = images if self._is_filtering() else scope
         missing = sum(1 for e in counted if e.missing)
         moved = sum(1 for e in counted if e.moved)
-        self.status_label.setText(
-            f"{summary} - {missing} mit fehlenden Dateien, {moved} verschoben."
-        )
+        if not show_new:
+            summary += f" - {missing} mit fehlenden Dateien, {moved} verschoben."
+        self.status_label.setText(summary)
 
-        for entry in sorted(images, key=lambda e: e.photo.new_filename):
+        for entry in self._sorted(images):
             self._add_image_tile(entry)
         self._requested = len(self._pending)
         self._update_progress()
+
+    def _fill_sort_box(self, tag_names: List[str]) -> None:
+        previous = self.sort_box.currentText()
+        self.sort_box.blockSignals(True)
+        self.sort_box.clear()
+        for label, mode in (
+            ("Name (A–Z)", _SORT_NAME),
+            ("Name (Z–A)", _SORT_NAME_DESC),
+            ("Neueste zuerst", _SORT_NEWEST),
+            ("Älteste zuerst", _SORT_OLDEST),
+        ):
+            self.sort_box.addItem(label, mode)
+        for name in tag_names:
+            self.sort_box.addItem(f"Nach {name}", ("tag", name))
+        self.sort_box.setCurrentIndex(max(0, self.sort_box.findText(previous)))
+        self.sort_box.blockSignals(False)
+
+    def _sorted(
+        self, entries: List[locator.LocatedPhoto]
+    ) -> List[locator.LocatedPhoto]:
+        """Entries lacking the sort value come last, ordered by name."""
+        kind, argument = self.sort_box.currentData()
+        by_name = sorted(entries, key=lambda e: _natural(e.photo.new_filename))
+        if kind == "name":
+            return by_name[::-1] if argument else by_name
+        if kind == "date":
+            value = lambda e: e.photo.capture_datetime
+            key, reverse = value, argument
+        else:
+            value = lambda e: e.tags.get(argument)
+            key, reverse = lambda e: _natural(value(e)), False
+        with_value = sorted((e for e in by_name if value(e)), key=key, reverse=reverse)
+        return with_value + [e for e in by_name if not value(e)]
+
+    def _uncatalogued_scope(self) -> List[locator.LocatedPhoto]:
+        """Uncatalogued images of the current folder and its subfolders."""
+        if self._virtual_folder == _IN_ROOT:
+            return [e for e in self._uncatalogued if e.path.parent == self._root]
+        if self._virtual_folder is not None:
+            return []
+        return [e for e in self._uncatalogued if e.path.is_relative_to(self._folder)]
+
+    def _request_import(self) -> None:
+        files = {
+            path
+            for e in self._uncatalogued_scope()
+            for path in (e.jpg_path, e.raw_path)
+            if path
+        }
+        recursive = self._virtual_folder is None
+        folder = self._folder if recursive else self._root
+        self.import_requested.emit(self._db, folder, recursive, files)
 
     def _location_text(self) -> str:
         virtual = {
@@ -581,11 +752,11 @@ class InspectorTab(QWidget):
         folder_icon = self.style().standardIcon(QStyle.SP_DirIcon)
         for folder in self._index.folders:
             if folder.parent == self._folder:
-                self._add_tile(
-                    folder_icon,
-                    f"{folder.name}\n{counts.get(folder, 0)} Bilder",
-                    folder,
-                )
+                label = f"{folder.name}\n{counts.get(folder, 0)} Bilder"
+                new = sum(e.path.is_relative_to(folder) for e in self._uncatalogued)
+                if new:
+                    label += f"\n{new} nicht erfasst"
+                self._add_tile(folder_icon, label, folder)
 
         if self._folder != self._root:
             return
@@ -642,7 +813,8 @@ class InspectorTab(QWidget):
         self._loader.submit(pair, _THUMBNAIL_SIZE)
 
     def _describe(self, entry: locator.LocatedPhoto) -> str:
-        lines = [", ".join(f"{k}: {v}" for k, v in entry.tags.items()) or "Keine Tags"]
+        tags = ", ".join(f"{k}: {v}" for k, v in entry.tags.items()) or "Keine Tags"
+        lines = [tags if entry.photo.id > 0 else "Nicht in der Datenbank erfasst"]
         lines += [str(p) for p in (entry.jpg_path, entry.raw_path) if p is not None]
         if entry.missing:
             lines.append("Fehlt: " + ", ".join(entry.missing))
@@ -673,6 +845,9 @@ class InspectorTab(QWidget):
     # Interaction
 
     def _go_up(self) -> None:
+        if self.uncatalogued_button.isChecked():
+            self.uncatalogued_button.setChecked(False)  # triggers _show()
+            return
         if self._virtual_folder is not None:
             self._virtual_folder = None
         elif self._folder != self._root:
