@@ -16,8 +16,10 @@ application.
 Images below the root that belong to no database entry can be listed
 ("Nicht erfasst") and handed to a tagging session (import_requested).
 
-The tab itself never writes to the database or to files. Renaming tags
-and re-tagging are planned, not implemented.
+The only thing the tab writes is "Pfade reparieren": it stores where
+the files were found (relative to the root), after backing up the
+database. Files are never touched. Renaming tags and re-tagging are
+planned, not implemented.
 
 Indexing the root and matching the entries runs on a worker thread,
 thumbnails use gui.thumbnail_loader.ThumbnailLoader - each with a
@@ -28,6 +30,7 @@ progress bar. The database itself is only read on the GUI thread
 from __future__ import annotations
 
 import re
+import sqlite3
 from html import escape
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
@@ -42,6 +45,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QStyle,
@@ -194,6 +198,7 @@ class InspectorTab(QWidget):
         self._loaded_changes: Optional[int] = None
         self._uncatalogued: List[locator.LocatedPhoto] = []
         self._import_enabled = True
+        self._repairs: dict = {}
 
         self._scan_pool = QThreadPool(self)
         self._scan_pool.setMaxThreadCount(1)
@@ -234,6 +239,10 @@ class InspectorTab(QWidget):
         heading.setObjectName("heading")
         heading_row.addWidget(heading)
         heading_row.addStretch(1)
+        self.repair_button = QPushButton()
+        self.repair_button.setVisible(False)
+        self.repair_button.clicked.connect(self._repair_paths)
+        heading_row.addWidget(self.repair_button)
         self.reload_button = QPushButton("Neu prüfen")
         self.reload_button.setToolTip("Ordner erneut nach den Bildern durchsuchen.")
         self.reload_button.setEnabled(False)
@@ -377,10 +386,10 @@ class InspectorTab(QWidget):
     def set_import_enabled(self, enabled: bool) -> None:
         """Only one tagging session can be active at a time."""
         self._import_enabled = enabled
-        self.import_button.setEnabled(enabled)
-        self.import_button.setToolTip(
-            "" if enabled else "Zuerst die aktuelle Sitzung abschließen oder beenden."
-        )
+        hint = "" if enabled else "Zuerst die aktuelle Sitzung abschließen oder beenden."
+        for button in (self.import_button, self.repair_button):
+            button.setEnabled(enabled)
+            button.setToolTip(hint)
 
     def shutdown(self) -> None:
         """Stops background work before the application closes."""
@@ -428,6 +437,8 @@ class InspectorTab(QWidget):
         self._index = None
         self._entries = []
         self._uncatalogued = []
+        self._repairs = {}
+        self.repair_button.setVisible(False)
         self.uncatalogued_button.setVisible(False)
         self.import_button.setVisible(False)
         self._pairs = {}
@@ -466,12 +477,62 @@ class InspectorTab(QWidget):
         self._index = index
         self._entries = entries
         self._uncatalogued = _find_uncatalogued(index, entries)
+        self._repairs = locator.find_repairs(entries, self._db.stored_path)
+        self.repair_button.setText(f"Pfade reparieren ({len(self._repairs)})")
+        self.repair_button.setVisible(bool(self._repairs))
         self._loader = ThumbnailLoader(self)
         self._loader.thumbnail_ready.connect(self._on_thumbnail_ready)
         if self._folder != self._root and self._folder not in index.folders:
             self._folder = self._root
         self.progress_bar.setVisible(False)
         self._show()
+
+    # Repair
+
+    def _repair_paths(self) -> None:
+        """Writes the found locations to the database, after a backup."""
+        moved = sum(e.moved for e in self._entries if e.photo.id in self._repairs)
+        ambiguous = sum(bool(e.ambiguous) for e in self._entries)
+        missing = sum(bool(e.missing) for e in self._entries)
+        text = (
+            f"Bei {len(self._repairs)} Einträgen wird der gespeicherte Pfad "
+            f"ersetzt ({moved} verschoben, {len(self._repairs) - moved} nur "
+            f"umgestellt, z.B. von absolut auf relativ).\n\n"
+            "Pfade unterhalb des Datenbankordners werden relativ gespeichert. "
+            "Bilddateien werden nicht verändert, und vorher wird eine Kopie "
+            "der Datenbank angelegt."
+        )
+        if ambiguous:
+            text += (
+                f"\n\n{ambiguous} Einträge sind nicht eindeutig (mehrere "
+                "passende Dateien) und bleiben unverändert."
+            )
+        if missing:
+            text += f"\n\n{missing} Einträge mit fehlenden Dateien."
+        answer = QMessageBox.question(
+            self,
+            "Pfade reparieren",
+            text,
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+
+        try:
+            backup = self._db.backup()
+            self._db.update_current_paths(self._repairs)
+        except (OSError, sqlite3.Error) as exc:
+            QMessageBox.critical(
+                self, "Pfade reparieren", f"Nichts geändert:\n{exc}"
+            )
+            return
+        QMessageBox.information(
+            self,
+            "Pfade reparieren",
+            f"{len(self._repairs)} Einträge aktualisiert.\n\nSicherung: {backup}",
+        )
+        self.reload()
 
     # Filters
 

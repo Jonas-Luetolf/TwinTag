@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from twintag.database.models import Photo
 
@@ -30,6 +30,8 @@ class LocatedPhoto:
     raw_path: Optional[Path] = None
     missing: List[str] = field(default_factory=list)  # names of files not found
     moved: bool = False  # found, but not where the database says
+    # "jpg_path"/"raw_path" where several files fit equally well
+    ambiguous: Set[str] = field(default_factory=set)
 
     @property
     def path(self) -> Optional[Path]:
@@ -77,13 +79,29 @@ def _common_tail(a: Tuple[str, ...], b: Tuple[str, ...]) -> int:
     return length
 
 
-def _find_file(stored: str, index: FolderIndex) -> Tuple[Optional[Path], bool]:
-    """Returns (file or None, moved) for one stored path."""
+def _find_file(
+    stored: str, index: FolderIndex
+) -> Tuple[Optional[Path], bool, bool]:
+    """Returns (file or None, moved, ambiguous) for one stored path."""
     # Databases may come from Windows.
     wanted = PurePosixPath(stored.replace("\\", "/"))
     candidates = index.files.get(wanted.name, [])
+    # Exactly where the database says (relative paths start at the root).
+    exact = index.root / wanted
+    if exact in candidates:
+        return exact, False, False
+    original = Path(stored)
+    outside = (
+        original.is_absolute()
+        and not original.is_relative_to(index.root)
+        and original.is_file()
+    )
     if candidates:
-        best = max(candidates, key=lambda c: _common_tail(c.parts, wanted.parts))
+        scores = [_common_tail(c.parts, wanted.parts) for c in candidates]
+        best = candidates[scores.index(max(scores))]
+        # A copy below the root is shown, but while the recorded file
+        # still exists it must not replace the stored path.
+        ambiguous = outside or scores.count(max(scores)) > 1
         if wanted.is_absolute():
             moved = best.parts != wanted.parts
         else:
@@ -92,13 +110,12 @@ def _find_file(stored: str, index: FolderIndex) -> Tuple[Optional[Path], bool]:
             relative = best.relative_to(index.root).parts
             shorter = min(len(relative), len(wanted.parts))
             moved = _common_tail(relative, wanted.parts) < shorter
-        return best, moved
+        return best, moved, ambiguous
 
     # Not below the root - it may still be at its absolute location.
-    original = Path(stored)
     if original.is_absolute() and original.is_file():
-        return original, False
-    return None, False
+        return original, False, False
+    return None, False, False
 
 
 def locate_photo(
@@ -112,10 +129,34 @@ def locate_photo(
     ):
         if not stored:
             continue
-        found, moved = _find_file(stored, index)
+        found, moved, ambiguous = _find_file(stored, index)
         if found is None:
             located.missing.append(PurePosixPath(stored.replace("\\", "/")).name)
         else:
             setattr(located, attribute, found)
             located.moved = located.moved or moved
+            if ambiguous:
+                located.ambiguous.add(attribute)
     return located
+
+
+def find_repairs(
+    entries: List[LocatedPhoto], to_stored: Callable[[str], str]
+) -> Dict[int, Tuple[Optional[str], Optional[str]]]:
+    """
+    Entries whose stored paths differ from what they should be: photo
+    ID -> (current_jpg_path, current_raw_path). Missing and ambiguous
+    files keep their stored value. `to_stored` turns a found file into
+    the value to store (database.Database.stored_path).
+    """
+    repairs = {}
+    for entry in entries:
+        old = (entry.photo.current_jpg_path, entry.photo.current_raw_path)
+        new = list(old)
+        for i, attribute in enumerate(("jpg_path", "raw_path")):
+            found = getattr(entry, attribute)
+            if old[i] and found is not None and attribute not in entry.ambiguous:
+                new[i] = to_stored(str(found))
+        if tuple(new) != old:
+            repairs[entry.photo.id] = tuple(new)
+    return repairs
