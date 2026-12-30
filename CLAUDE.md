@@ -88,7 +88,7 @@ fuer genau diese Datei.
 
 ## Architektur
 
-Ein Hauptfenster mit drei Tabs (`QTabWidget`), alle drei bleiben die
+Ein Hauptfenster mit vier Tabs (`QTabWidget`), alle bleiben die
 ganze Laufzeit über erzeugt und am Leben - nichts wird pro Sitzung neu
 konstruiert:
 
@@ -110,7 +110,20 @@ main.py
               jede Sitzung über start_session(), nicht pro Ordner neu erzeugt)
 ```
 
-- `MainWindow._connect_signals()` ist die einzige Stelle, die die drei
+- Vierter Tab **"Datenbank"** (`gui/inspector_tab.py`, `InspectorTab`):
+  reine Leseansicht der geladenen DB (Ordner, Suche, Filter-Seitenleiste,
+  Existenzprüfung). Filter sind facettiert: jeder Abschnitt zeigt nur
+  Werte der Bilder, die zu allen ANDEREN Filtern passen. Wurzel ist der Ordner der DB-Datei. Gespeicherte
+  Pfade sind nicht verlässlich (absolut aus der GUI, relativ in älteren
+  DBs, Ordner werden verschoben), daher sucht
+  `image_processing/locator.py` per Dateiname unterhalb der Wurzel.
+  Die Suche läuft in einem Worker-Thread (SQLite wird nur auf dem
+  GUI-Thread gelesen). Geplant: Tags umbenennen, neu taggen.
+  "Nicht erfasst": Bildpaare ohne DB-Eintrag; der Import läuft über
+  `import_requested` → `start_session(..., only=Dateien)`, damit bereits
+  erfasste Bilder nie doppelt in die DB kommen.
+
+- `MainWindow._connect_signals()` ist die einzige Stelle, die die
   Tabs verdrahtet (keine Tab-übergreifende Logik in den Tabs selbst).
   Nur **eine Sitzung** (ein Ordner) ist je aktiv -
   `StartTab.set_import_enabled(False, ...)` sperrt "Ordner
@@ -178,10 +191,9 @@ main.py
     "Kein Threading"-Konvention (siehe Code-Stil) - ohne sie blockiert
     das Laden vieler Vorschaubilder (insbesondere RAW-exiftool-Aufrufe)
     die gesamte Oberfläche, auch den "Bearbeiten"-Tab.
-- Alle drei Tabs sind bewusst als **Hub mit Platz für weitere
+- Die Tabs sind bewusst als **Hub mit Platz für weitere
   Aktionen** gebaut (Kommentare in `_build_ui` markieren wo). Geplant,
-  aber NICHT implementiert: Such-/Statistikansicht über
-  `Database.get_all_photos()`.
+  aber NICHT implementiert: Statistikansicht.
 
 ### Datenfluss innerhalb einer EditingPanel-Sitzung
 
@@ -344,7 +356,7 @@ danach aufrufen (siehe `start_tab.StartTab._apply_new_database`).
    `setContext(Qt.WidgetWithChildrenShortcut)`. Der Default
    (`Qt.WindowShortcut`) würde sie im GESAMTEN `MainWindow` aktiv
    machen, also auch während der Start- oder Übersicht-Tab sichtbar
-   ist - seit alle drei Tabs in einem einzigen Fenster leben, nicht
+   ist - seit alle Tabs in einem einzigen Fenster leben, nicht
    mehr in eigenen `QMainWindow`-Instanzen wie früher, ist das kein
    theoretisches Problem mehr.
 6. **Fenster größer als Bildschirm / Tab-Leiste oder Buttons abgeschnitten**:
@@ -352,7 +364,7 @@ danach aufrufen (siehe `start_tab.StartTab._apply_new_database`).
    `minimumSize` (Maximum aller `sizeHint()`s, ~907x932) - das erzwang
    eine Fenster-Mindesthöhe über der Bildschirmhöhe, sodass beim
    Maximieren die Tab-Leiste und im schwebenden Fenster die Button-Zeile
-   der Übersicht abgeschnitten wurden. Jetzt: Start- und Bearbeiten-Tab
+   der Übersicht abgeschnitten wurden. Jetzt: Start-, Bearbeiten- und Datenbank-Tab
    stecken in einer `QScrollArea` (`MainWindow._scrollable()`), die
    Übersicht (Liste mit Stretch, Buttons darunter) nicht - ihre
    Mindestgröße ist klein. Die Startgröße wird auf den verfügbaren
@@ -370,8 +382,8 @@ danach aufrufen (siehe `start_tab.StartTab._apply_new_database`).
   `database/models.py`), keine ORM.
 - Kein Threading - `QTimer.singleShot(0, ...)` wird genutzt, um Arbeit
   nach dem ersten Event-Loop-Tick zu verschieben (z.B. damit ein Fenster
-  sichtbar ist, bevor ein Dialog darüber erscheint). **Einzige
-  Ausnahme:** `gui/thumbnail_loader.py` (`ThumbnailLoader`, s.o.) -
+  sichtbar ist, bevor ein Dialog darüber erscheint). **Ausnahmen:**
+  die Ordnersuche in `gui/inspector_tab.py` und `gui/thumbnail_loader.py` (`ThumbnailLoader`, s.o.) -
   dort explizit nötig, damit das Laden vieler Vorschaubilder nicht die
   komplette Oberfläche blockiert. Nicht als Präzedenzfall für weiteres
   Threading nehmen, ohne denselben Bedarf (spürbares Blockieren der

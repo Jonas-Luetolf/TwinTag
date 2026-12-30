@@ -36,7 +36,7 @@ from __future__ import annotations
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Set
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -214,7 +214,13 @@ class EditingPanel(QWidget):
     def has_active_session(self) -> bool:
         return bool(self.pairs)
 
-    def start_session(self, db: Database, folder: Path, recursive: bool = False) -> bool:
+    def start_session(
+        self,
+        db: Database,
+        folder: Path,
+        recursive: bool = False,
+        only: Optional[Set[Path]] = None,
+    ) -> bool:
         """
         Starts a new tagging session for `folder`: scans it, runs the
         overview/already-formatted dialogs, and fills self.pairs.
@@ -222,6 +228,9 @@ class EditingPanel(QWidget):
         Returns True if there is at least one pair to edit (the caller
         - gui.main_window.MainWindow - then switches to the gallery
         tab), False if the user cancelled or there was nothing to do.
+
+        `only`, if given, restricts the session to these files (used to
+        import just the images not yet in the database).
 
         Deliberately does NOT show any image - jump_to_index(),
         start_walkthrough() or start_batch() do that, depending on how
@@ -284,6 +293,14 @@ class EditingPanel(QWidget):
             QMessageBox.critical(self, "Fehler beim Scannen", str(exc))
             return False
 
+        if only is not None:
+            scan_result.pairs = [
+                p for p in scan_result.pairs if only.issuperset(p.all_paths)
+            ]
+            scan_result.jpg_count = sum(p.has_jpg for p in scan_result.pairs)
+            scan_result.raw_count = sum(p.has_raw for p in scan_result.pairs)
+            scan_result.unsupported_count = 0
+
         if scan_result.pair_count == 0:
             QMessageBox.information(
                 self,
@@ -302,6 +319,9 @@ class EditingPanel(QWidget):
         skip_pairs: List[ImagePair] = []
         if already_formatted:
             already_dialog = AlreadyFormattedDialog(already_formatted, parent=self)
+            # Importing uncatalogued files means tagging them, even if
+            # they are already named in the target format.
+            already_dialog.select_all_checkbox.setChecked(only is not None)
             already_dialog.exec()
             for pair in already_formatted:
                 if not already_dialog.should_retag(pair):
