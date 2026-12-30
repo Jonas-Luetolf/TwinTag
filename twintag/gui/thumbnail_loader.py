@@ -73,3 +73,7 @@ class ThumbnailLoader(QObject):
 
     def submit(self, pair: ImagePair, size: int) -> None:
         self._pool.start(_ThumbnailTask(pair, size, self._signals))
+
+    def cancel_pending(self) -> None:
+        """Drops queued tasks; already running ones still report back."""
+        self._pool.clear()

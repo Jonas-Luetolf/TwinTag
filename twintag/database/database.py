@@ -15,7 +15,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 
 from twintag.database.models import Photo, TagDefinition
 
@@ -332,6 +332,21 @@ class Database:
         self._conn.commit()
         return cur.lastrowid
 
+    def get_all_photo_tags(self) -> Dict[int, Dict[str, str]]:
+        """Tag values of all photos: photo ID -> {tag name: value}."""
+        cur = self._conn.cursor()
+        cur.execute(
+            """
+            SELECT photo_tags.photo_id, tags.name, photo_tags.value
+            FROM photo_tags JOIN tags ON tags.id = photo_tags.tag_id
+            ORDER BY tags.id
+            """
+        )
+        result: Dict[int, Dict[str, str]] = {}
+        for row in cur.fetchall():
+            result.setdefault(row["photo_id"], {})[row["name"]] = row["value"]
+        return result
+
     # Photos
 
     def insert_photo(self, photo: Photo) -> int:
@@ -378,6 +393,11 @@ class Database:
         return [Photo(**dict(row)) for row in cur.fetchall()]
 
     # Lifecycle
+
+    @property
+    def change_count(self) -> int:
+        """Grows with every write through this connection."""
+        return self._conn.total_changes
 
     def close(self) -> None:
         self._conn.close()
