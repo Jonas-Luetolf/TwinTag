@@ -30,7 +30,11 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
   Standardanwendung des Systems. Sortierbar nach Name,
   Aufnahmezeit oder Tag. "Nicht erfasst" zeigt Bilder ohne
   Datenbankeintrag; nur diese lassen sich direkt von dort zum Taggen
-  importieren.
+  importieren. "Pfade reparieren" trägt bei verschobenen Bildern den
+  gefundenen Ort ein (nach einer Sicherungskopie der Datenbank).
+- Bildpfade werden relativ zum Ordner der Datenbank gespeichert, eine
+  Sammlung lässt sich also als Ganzes verschieben. Nur Bilder ausserhalb
+  dieses Ordners behalten absolute Pfade (mit Rückfrage beim Import).
 - In der Kachelansicht zeigt ein kleines Icon bereits getaggte Bilder,
   ein rotes Icon zum Löschen vorgemerkte. Mehrere Kacheln auswählen
   (Strg/Umschalt+Klick) und "Batch benennen" übernimmt die am ersten
@@ -127,7 +131,7 @@ twintag/
 
 ## Bekannte Einschränkungen
 
-- Keine Statistikansicht. Der Tab "Datenbank" ändert selbst nichts: Tags
+- Keine Statistikansicht. Tags
   umbenennen und Bilder neu taggen ist noch nicht möglich.
 - Für ein RAW ohne JPG gibt es nur eine Vorschau, wenn die Datei ein
   eingebettetes Kamera-Vorschaubild enthält.

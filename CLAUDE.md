@@ -111,7 +111,7 @@ main.py
 ```
 
 - Vierter Tab **"Datenbank"** (`gui/inspector_tab.py`, `InspectorTab`):
-  reine Leseansicht der geladenen DB (Ordner, Suche, Filter-Seitenleiste,
+  Ansicht der geladenen DB (Ordner, Suche, Filter-Seitenleiste,
   Existenzprüfung). Filter sind facettiert: jeder Abschnitt zeigt nur
   Werte der Bilder, die zu allen ANDEREN Filtern passen. Wurzel ist der Ordner der DB-Datei. Gespeicherte
   Pfade sind nicht verlässlich (absolut aus der GUI, relativ in älteren
@@ -122,6 +122,9 @@ main.py
   "Nicht erfasst": Bildpaare ohne DB-Eintrag; der Import läuft über
   `import_requested` → `start_session(..., only=Dateien)`, damit bereits
   erfasste Bilder nie doppelt in die DB kommen.
+  Einziger Schreibzugriff: "Pfade reparieren" (`locator.find_repairs` →
+  `Database.backup()` + `update_current_paths()`); mehrdeutige und
+  fehlende Dateien bleiben unverändert.
 
 - `MainWindow._connect_signals()` ist die einzige Stelle, die die
   Tabs verdrahtet (keine Tab-übergreifende Logik in den Tabs selbst).
@@ -289,6 +292,11 @@ bei Schemaänderungen: immer eine Migration ergänzen, nie nur
 Tabellen: `tags`, `photos` (mit `original_*_path` UND `current_*_path`
 - letzteres wird erst nach dem Umbenennen befüllt), `photo_tags`.
 Gelöschte Fotos werden nie in die DB geschrieben.
+
+`current_*_path` ist relativ zum DB-Ordner (`/` als Trenner), außer für
+Dateien außerhalb davon und noch nicht reparierte Alt-Einträge - also
+nie direkt als Dateipfad benutzen (`Path(db.root) / wert` bzw. über den
+Locator). `original_*_path` dokumentiert nur die Herkunft.
 
 Alle `*_jpg_*`- und `*_raw_*`-Spalten in `photos` sind NULL-fähig (ein
 Foto kann nur aus einem RAW ohne JPG bestehen). Das ist der einzige
