@@ -287,6 +287,20 @@ class EditingPanel(QWidget):
             if answer != QMessageBox.Yes:
                 return False
 
+        if not self.db.is_below_root(self.folder):
+            answer = QMessageBox.question(
+                self,
+                "Ordner außerhalb des Datenbankordners",
+                f"Der Ordner liegt nicht unterhalb von {self.db.root}.\n\n"
+                "Die Bilder werden deshalb mit absolutem Pfad gespeichert und "
+                "im Tab \"Datenbank\" nicht mehr gefunden, wenn sie später "
+                "verschoben werden.\n\nTrotzdem importieren?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return False
+
         try:
             scan_result = scan_folder(self.folder, recursive=self.recursive)
         except (NotADirectoryError, OSError) as exc:
