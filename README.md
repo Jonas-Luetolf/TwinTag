@@ -17,10 +17,10 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
 
 ## Funktionsumfang
 
-- Vier Tabs: **Start** (Datenbank wählen/anlegen inkl. Tag-Definition,
+- Drei Tabs: **Start** (Datenbank wählen/anlegen inkl. Tag-Definition,
   Ordner importieren - mehrere Ordner nacheinander, ohne Neustart),
-  **Übersicht** (Explorer-artige Kachelansicht aller importierten
-  Bilder), **Bearbeiten** (Bild-für-Bild-Tagging) und **Datenbank**
+  **Taggen** (Explorer-artige Kachelansicht aller importierten
+  Bilder, von der aus einzelne Bilder geöffnet werden) und **Datenbank**
   (erfasste Bilder ansehen).
 - Tab "Datenbank" (nur lesend): zeigt die Ordner neben der
   Datenbankdatei, durchsucht Dateinamen und Tag-Werte, filtert über
@@ -40,7 +40,8 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
   (Strg/Umschalt+Klick) und "Batch benennen" übernimmt die am ersten
   ausgewählten Bild eingegebenen Tags auf alle anderen - praktisch für
   mehrere Aufnahmen desselben Motivs. Doppelklick auf eine Kachel
-  öffnet genau dieses Bild im gewohnten Bearbeiten-Ablauf.
+  öffnet genau dieses Bild im Bild-für-Bild-Ablauf ("◀ Übersicht"
+  oder Esc führt zurück).
 - Erkennt JPG+RAW-Paare automatisch über den Dateinamen. Einzelne
   JPGs oder RAWs funktionieren ebenso; für ein RAW ohne JPG kommt die
   Vorschau aus dem darin eingebetteten Kamera-Vorschaubild.
@@ -50,7 +51,9 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
   dich pro Datei entscheiden, ob sie erneut bearbeitet oder
   übersprungen wird - IDs bleiben dabei über alle Ordner/Läufe
   hinweg eindeutig.
-- Markieren zum Löschen, Undo (Strg+Z), vollständige
+- "Nur JPG": behält vom Paar nur das JPG, die RAW-Datei wird beim
+  Abschliessen gelöscht (vorher in der Zusammenfassung sichtbar).
+- Markieren zum Löschen (nochmal drücken hebt es auf), vollständige
   Tastatursteuerung mit gleichwertigen Buttons.
 - "Exportieren...": speichert das aktuelle Bild (bei einem Paar JPG
   UND RAW zusammen) an einem frei wählbaren Ort und entfernt es aus
@@ -106,7 +109,7 @@ twintag
 
 öffnet das Hauptfenster im Tab "Start": Datenbank auswählen oder neu
 anlegen (inkl. Tag-Definition), danach einen Ordner importieren. Das
-wechselt automatisch zum Tab "Übersicht" mit einer Kachelansicht aller
+wechselt automatisch zum Tab "Taggen" mit einer Kachelansicht aller
 gefundenen Bilder. Von dort aus entweder "Bearbeitung starten", um sie
 wie gewohnt Bild für Bild zu taggen oder zum Löschen zu markieren,
 oder einzelne Kacheln per Doppelklick gezielt öffnen, oder mehrere
@@ -115,7 +118,7 @@ tatsächlichen Änderung zeigt eine Zusammenfassung alle geplanten
 Löschungen/Umbenennungen zur Bestätigung.
 
 Tastenkürzel: `Enter`/`→` speichert & geht weiter, `←` zurück, `Entf`
-markiert zum Löschen, `Strg+Z` macht die letzte Aktion rückgängig -
+markiert zum Löschen (nochmal hebt es auf) -
 jede Aktion hat zusätzlich einen gleichwertigen Button.
 
 ## Projektstruktur

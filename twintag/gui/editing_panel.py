@@ -1,7 +1,9 @@
 """
 Editing panel (EditingPanel): tagging UI for one folder's images.
 
-Embedded as the "Bearbeiten" tab of gui.main_window.MainWindow. Unlike
+The single-image page of the "Taggen" tab in gui.main_window.MainWindow,
+reached from the overview (gui.gallery_tab) and left again via
+"◀ Übersicht"/Esc. Unlike
 the rest of the app's widgets, this one is long-lived: it is created
 once and reused for every imported folder (one session at a time, see
 gui.start_tab.StartTab) via start_session(), rather than being
@@ -73,6 +75,9 @@ class EditingPanel(QWidget):
     # gallery tab should be shown/refreshed again.
     session_finished = Signal()
     batch_finished = Signal()
+    # Leave the editor / bring it to the front (MainWindow switches pages)
+    overview_requested = Signal()
+    editor_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -82,9 +87,6 @@ class EditingPanel(QWidget):
 
         self.pairs: List[ImagePair] = []
         self.current_index: int = 0
-        # Undo stack: list of (pair_index, snapshot_before_the_action)
-        self._undo_stack: List[tuple[int, dict]] = []
-
         # {date: highest already-assigned ID} - see start_session().
         self.date_offsets: dict = {}
 
@@ -102,8 +104,14 @@ class EditingPanel(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(14)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(8)
+
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.overview_button = QPushButton("◀ Übersicht")
+        self.overview_button.setToolTip("Zurück zur Übersicht (Esc)")
+        self.overview_button.clicked.connect(self.close_editor)
+        layout.addWidget(self.overview_button, alignment=Qt.AlignLeft)
 
         self.viewer = ImageViewer(self.tag_definitions)
         self.viewer.export_requested.connect(self.export_current)
@@ -119,38 +127,16 @@ class EditingPanel(QWidget):
         # whether keyboard focus is in an input field (where arrow
         # keys would otherwise move the text cursor instead).
         button_row = QHBoxLayout()
-        button_row.setSpacing(10)
+        button_row.setSpacing(6)
 
         self.prev_button = QPushButton("◀ Zurück")
+        self.prev_button.setToolTip("Vorheriges Bild (←)")
         self.prev_button.clicked.connect(self.go_previous)
-        button_row.addWidget(self.prev_button)
 
-        self.save_next_button = QPushButton("Weiter ▶ (Enter)")
+        self.save_next_button = QPushButton("Weiter ▶")
         self.save_next_button.setObjectName("primaryButton")
+        self.save_next_button.setToolTip("Speichern und weiter (Enter, →)")
         self.save_next_button.clicked.connect(self.save_and_next)
-        button_row.addWidget(self.save_next_button)
-
-        self.delete_button = QPushButton("Löschen (Entf)")
-        self.delete_button.setObjectName("dangerButton")
-        self.delete_button.setToolTip("Zum Löschen markieren")
-        self.delete_button.clicked.connect(self.mark_delete_current)
-        button_row.addWidget(self.delete_button)
-
-        self.undo_button = QPushButton("Rückgängig (Strg+Z)")
-        self.undo_button.clicked.connect(self.undo)
-        button_row.addWidget(self.undo_button)
-
-        self.batch_cancel_button = QPushButton("Batch abbrechen")
-        self.batch_cancel_button.setVisible(False)
-        self.batch_cancel_button.clicked.connect(self._cancel_batch)
-        button_row.addWidget(self.batch_cancel_button)
-
-        layout.addLayout(button_row)
-
-        # Second row: copy tags from the previous image (only enabled
-        # when there is a previous image) and the two finish actions.
-        button_row_2 = QHBoxLayout()
-        button_row_2.setSpacing(10)
 
         self.copy_prev_button = QPushButton("Tags übernehmen")
         self.copy_prev_button.setToolTip(
@@ -160,25 +146,39 @@ class EditingPanel(QWidget):
             "die Werte stammen vom letzten nicht markierten Bild davor."
         )
         self.copy_prev_button.clicked.connect(self.copy_tags_from_previous_and_next)
-        button_row_2.addWidget(self.copy_prev_button)
 
-        self.finish_button = QPushButton("Abschließen")
-        self.finish_button.setToolTip("Bearbeitung abschließen")
-        self.finish_button.clicked.connect(self.finish_editing)
-        button_row_2.addWidget(self.finish_button)
-
-        self.finish_processed_button = QPushButton("Früh abschließen")
-        self.finish_processed_button.setToolTip(
-            "Verarbeitet nur Bilder, die bereits getaggt oder zum Löschen "
-            "markiert wurden. Noch unberührte Bilder (keine Tags gesetzt) "
-            "bleiben unverändert im Ordner liegen."
+        self.jpg_only_button = QPushButton("Nur JPG")
+        self.jpg_only_button.setToolTip(
+            "Nur das JPG behalten: die RAW-Datei wird beim Abschließen "
+            "gelöscht. Nochmal drücken hebt das auf."
         )
-        self.finish_processed_button.clicked.connect(
-            lambda: self.finish_editing(only_processed=True)
-        )
-        button_row_2.addWidget(self.finish_processed_button)
+        self.jpg_only_button.clicked.connect(self.toggle_jpg_only_current)
 
-        layout.addLayout(button_row_2)
+        self.delete_button = QPushButton("Löschen")
+        self.delete_button.setObjectName("dangerButton")
+        self.delete_button.setToolTip("Zum Löschen markieren (Entf)")
+        self.delete_button.clicked.connect(self.mark_delete_current)
+
+        self.batch_cancel_button = QPushButton("Batch abbrechen")
+        self.batch_cancel_button.setVisible(False)
+        self.batch_cancel_button.clicked.connect(self._cancel_batch)
+
+        for button in (
+            self.prev_button,
+            self.save_next_button,
+            self.copy_prev_button,
+            self.jpg_only_button,
+            self.delete_button,
+            self.batch_cancel_button,
+        ):
+            # Narrower side padding than usual (height unchanged), so
+            # all of them fit into one row. The primary button has a
+            # 2px border and therefore 1px less vertical padding.
+            vertical = 8 if button is self.save_next_button else 9
+            button.setStyleSheet(f"padding: {vertical}px 6px;")
+            button_row.addWidget(button)
+
+        layout.addLayout(button_row)
 
         status_row = QHBoxLayout()
         self.status_label = QLabel("")
@@ -191,22 +191,19 @@ class EditingPanel(QWidget):
 
     def _setup_shortcuts(self) -> None:
         # WidgetWithChildrenShortcut: these shortcuts must only fire
-        # while this panel (the "Bearbeiten" tab) actually has focus -
-        # the default WindowShortcut context would make them active
-        # for the whole MainWindow, including the Start/Übersicht
-        # tabs, now that everything lives in one window.
+        # while this panel actually has focus - the default
+        # WindowShortcut context would make them active for the whole
+        # MainWindow, including the overview and the other tabs.
         for key, handler in (
             (Qt.Key_Right, self.save_and_next),
             (Qt.Key_Left, self.go_previous),
             (Qt.Key_Return, self.save_and_next),
             (Qt.Key_Enter, self.save_and_next),
             (Qt.Key_Delete, self.mark_delete_current),
+            (Qt.Key_Escape, self.close_editor),
         ):
             shortcut = QShortcut(QKeySequence(key), self, activated=handler)
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
-
-        undo_shortcut = QShortcut(QKeySequence("Ctrl+Z"), self, activated=self.undo)
-        undo_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
 
     # Session lifecycle
 
@@ -248,7 +245,6 @@ class EditingPanel(QWidget):
 
         self.pairs = []
         self.current_index = 0
-        self._undo_stack = []
         self.batch_pairs = None
         self.date_offsets = {}
 
@@ -424,23 +420,30 @@ class EditingPanel(QWidget):
         self._enter_batch_ui()
         self.jump_to_index(index)
 
+    def close_editor(self) -> None:
+        """Back to the overview, keeping whatever was typed."""
+        if self.batch_pairs is not None:
+            return  # left via "Auf N Bilder anwenden" or "Batch abbrechen"
+        self._sync_fields_to_pair()
+        self.overview_requested.emit()
+
+    @staticmethod
+    def _set_marked_delete(pair: ImagePair, marked: bool) -> None:
+        pair.marked_delete = marked
+        # Unmarking must not leave an untouched image counting as edited
+        pair.edited = marked or any(pair.tag_values.values())
+
     def mark_pairs_deleted(self, pairs: List[ImagePair], deleted: bool = True) -> None:
         """
-        Marks every pair in `pairs` as marked_delete = `deleted` (each
-        with its own undo entry) without navigating anywhere - used by
+        Marks every pair in `pairs` as marked_delete = `deleted`
+        without navigating anywhere - used by
         GalleryTab's multi-select "Entf" shortcut, so several images
         can be marked for deletion directly from the tile overview
         without stepping through the per-image workflow.
         """
         for pair in pairs:
-            if pair.marked_delete == deleted:
-                continue
-            index = next((i for i, p in enumerate(self.pairs) if p is pair), None)
-            if index is None:
-                continue
-            self._undo_stack.append((index, pair.snapshot()))
-            pair.marked_delete = deleted
-            pair.edited = True
+            if pair.marked_delete != deleted:
+                self._set_marked_delete(pair, deleted)
 
     # Navigation & display
 
@@ -449,6 +452,13 @@ class EditingPanel(QWidget):
             return
         pair = self.pairs[self.current_index]
         self.viewer.load_pair(pair)
+        self.jpg_only_button.setEnabled(
+            pair.has_jpg and pair.has_raw and not pair.marked_delete
+        )
+        self.delete_button.setText(
+            "Nicht löschen" if pair.marked_delete else "Löschen"
+        )
+        self.jpg_only_button.setText("RAW behalten" if pair.drop_raw else "Nur JPG")
         self.position_label.setText(
             f"Bild {self.current_index + 1} / {len(self.pairs)}"
         )
@@ -464,7 +474,7 @@ class EditingPanel(QWidget):
     def save_and_next(self) -> None:
         """
         ENTER / right arrow / "Weiter" button: saves the
-        current input for the shown image (with an undo entry) and
+        current input for the shown image and
         moves to the next one. On the last image, asks whether to
         finish editing instead.
 
@@ -524,27 +534,24 @@ class EditingPanel(QWidget):
         )
         self.prev_button.setEnabled(False)
         self.copy_prev_button.setEnabled(False)
-        # Delete/Undo stay enabled on purpose - marking the currently
-        # shown (first) batch image for deletion, or undoing that, is
-        # still useful while batch-tagging is in progress (see
-        # mark_delete_current()/undo() for the batch-mode handling).
+        # Delete stays enabled on purpose - marking the currently shown
+        # (first) batch image for deletion is still useful while
+        # batch-tagging is in progress (see mark_delete_current()).
         # Export is disabled though: it removes the exported pair from
         # self.pairs immediately, which would break batch_pairs' index
         # into self.pairs while a batch is in progress.
         self.viewer.export_button.setEnabled(False)
-        self.finish_button.setEnabled(False)
-        self.finish_processed_button.setEnabled(False)
         self.batch_cancel_button.setVisible(True)
+        self.overview_button.setVisible(False)
 
     def _exit_batch_ui(self) -> None:
         self.batch_info_label.setVisible(False)
-        self.save_next_button.setText("Weiter ▶ (Enter)")
+        self.save_next_button.setText("Weiter ▶")
         self.prev_button.setEnabled(self.current_index > 0)
         self.copy_prev_button.setEnabled(self.current_index > 0)
         self.viewer.export_button.setEnabled(True)
-        self.finish_button.setEnabled(True)
-        self.finish_processed_button.setEnabled(True)
         self.batch_cancel_button.setVisible(False)
+        self.overview_button.setVisible(True)
 
     def _finish_batch(self) -> None:
         self._sync_fields_to_pair()
@@ -552,7 +559,6 @@ class EditingPanel(QWidget):
         others = [p for p in self.batch_pairs if p is not first_pair]
         for pair in others:
             pair_index = next(i for i, p in enumerate(self.pairs) if p is pair)
-            self._undo_stack.append((pair_index, pair.snapshot()))
             pair.tag_values = dict(first_pair.tag_values)
             pair.edited = True
         self._refresh_all_tag_suggestions()
@@ -566,13 +572,15 @@ class EditingPanel(QWidget):
     def _cancel_batch(self) -> None:
         self.batch_pairs = None
         self._exit_batch_ui()
+        # Discard what was typed, or a later finish would pick it up.
+        self._show_current()
         self._show_status("Batch-Taggen abgebrochen.", 1500)
         self.batch_finished.emit()
 
     # Editing actions
 
     def _sync_fields_to_pair(self) -> None:
-        """Copies the current form values into the shown pair (with an undo entry)."""
+        """Copies the current form values into the shown pair."""
         if not self.pairs:
             return
         pair = self.pairs[self.current_index]
@@ -580,7 +588,6 @@ class EditingPanel(QWidget):
         if tag_values == pair.tag_values:
             return  # nothing changed
 
-        self._undo_stack.append((self.current_index, pair.snapshot()))
 
         pair.tag_values = tag_values
         pair.edited = True
@@ -605,7 +612,8 @@ class EditingPanel(QWidget):
     def mark_delete_current(self) -> None:
         """
         DELETE / "Löschen" button: marks the current
-        image for deletion (or unmarks it). Outside batch mode, moves
+        image for deletion, or unmarks it if it already is. Unmarking
+        stays on the image. Outside batch mode, marking moves
         straight to the next image - same as saving tags via
         "Weiter"; on the last image, asks whether to finish
         editing instead. In batch mode, only toggles the mark on the
@@ -615,15 +623,15 @@ class EditingPanel(QWidget):
         if not self.pairs:
             return
         pair = self.pairs[self.current_index]
-        self._undo_stack.append((self.current_index, pair.snapshot()))
-        pair.marked_delete = not pair.marked_delete
-        pair.edited = True
+        # Keep typed values: _show_current() reloads the fields.
+        self._sync_fields_to_pair()
+        self._set_marked_delete(pair, not pair.marked_delete)
 
         message = (
             "Zum Löschen markiert." if pair.marked_delete else "Löschmarkierung entfernt."
         )
 
-        if self.batch_pairs is not None:
+        if self.batch_pairs is not None or not pair.marked_delete:
             self._show_current()
             self._show_status(message)
             return
@@ -637,6 +645,25 @@ class EditingPanel(QWidget):
         self._show_current()
         self._show_status(message)
 
+    def toggle_jpg_only_current(self) -> None:
+        """
+        "Nur JPG" button: marks the current image so only its JPG is
+        kept (or unmarks it). The RAW is deleted on finishing, like
+        images marked for deletion. Stays on the image for tagging.
+        """
+        if not self.pairs:
+            return
+        pair = self.pairs[self.current_index]
+        if not (pair.has_jpg and pair.has_raw):
+            return
+        # Keep typed values: _show_current() reloads the fields.
+        self._sync_fields_to_pair()
+        pair.drop_raw = not pair.drop_raw
+        self._show_current()
+        self._show_status(
+            "Nur JPG wird behalten." if pair.drop_raw else "RAW wird behalten."
+        )
+
     def export_current(self) -> None:
         """
         "Exportieren..." button (next to "Öffnen"):
@@ -647,9 +674,8 @@ class EditingPanel(QWidget):
         the same (possibly renamed) stem the user picked, so they stay
         paired at the new location.
 
-        Not undoable (unlike mark_delete_current/undo) - it's a real
-        filesystem move, not an in-memory change the undo stack could
-        revert.
+        Not reversible from within the app - it's a real filesystem
+        move.
         """
         if not self.pairs or self.batch_pairs is not None:
             return
@@ -696,17 +722,6 @@ class EditingPanel(QWidget):
 
         removed_index = self.current_index
         self.pairs.pop(removed_index)
-        # Undo entries store a list index (see undo()) - removing a pair
-        # shifts everything after it, and any entry for the removed
-        # pair itself is now meaningless (that index holds a different
-        # pair, or none). Without this, a later undo() could silently
-        # restore the wrong image.
-        self._undo_stack = [
-            (index - 1 if index > removed_index else index, snapshot)
-            for index, snapshot in self._undo_stack
-            if index != removed_index
-        ]
-
         if not self.pairs:
             self.current_index = 0
             self._show_status("Bild exportiert. Keine Bilder mehr in dieser Sitzung.")
@@ -732,7 +747,7 @@ class EditingPanel(QWidget):
         """
         "Tags übernehmen" button: copies
         the previous image's tag values 1:1 into the currently shown
-        image, saves it (with an undo entry), and moves to the next
+        image, saves it, and moves to the next
         image - same as "Weiter". The "previous image" is
         the last one before this that isn't marked for deletion;
         marked images are skipped. Does nothing if there is none.
@@ -751,7 +766,6 @@ class EditingPanel(QWidget):
         previous_pair = self.pairs[previous_index]
         pair = self.pairs[self.current_index]
 
-        self._undo_stack.append((self.current_index, pair.snapshot()))
         pair.tag_values = dict(previous_pair.tag_values)
         pair.edited = True
 
@@ -770,23 +784,6 @@ class EditingPanel(QWidget):
         self.current_index += 1
         self._show_current()
         self._show_status("Tags übernommen und gespeichert.")
-
-    def undo(self) -> None:
-        """
-        CTRL+Z: undoes the last action. Works during batch mode too
-        (e.g. to undo a delete-mark set on the currently shown batch
-        image, see mark_delete_current) - every undo entry pushed
-        while batch-tagging is in progress targets the same
-        current_index, so this never navigates away from it.
-        """
-        if not self._undo_stack:
-            self._show_status("Nichts rückgängig zu machen.")
-            return
-        index, snapshot = self._undo_stack.pop()
-        self.pairs[index].restore(snapshot)
-        self.current_index = index
-        self._show_current()
-        self._show_status("Letzte Aktion rückgängig gemacht.")
 
     # Status line (replaces QMainWindow.statusBar(), not available on a QWidget)
 
@@ -810,8 +807,10 @@ class EditingPanel(QWidget):
             # Only consider images that were already touched (tag
             # entered/saved OR marked for deletion). `pair.edited` is
             # set in exactly those two cases.
-            scope_pairs = [p for p in self.pairs if p.edited]
-            skipped_pairs = [p for p in self.pairs if not p.edited]
+            scope_pairs = [p for p in self.pairs if p.edited or p.drop_raw]
+            skipped_pairs = [
+                p for p in self.pairs if not (p.edited or p.drop_raw)
+            ]
             if not scope_pairs:
                 QMessageBox.information(
                     self,
@@ -839,6 +838,7 @@ class EditingPanel(QWidget):
             )
             self.current_index = index_of_first
             self._show_current()
+            self.editor_requested.emit()
             names = ", ".join(sorted({name for _, gaps in missing for name in gaps}))
             QMessageBox.warning(
                 self,
@@ -885,6 +885,7 @@ class EditingPanel(QWidget):
 
         keep_count = len(kept_pairs)
         delete_count = len(deleted_pairs)
+        raw_count = sum(1 for p in kept_pairs if p.drop_raw and p.has_raw)
 
         try:
             self._finalize(scope_pairs)
@@ -897,6 +898,8 @@ class EditingPanel(QWidget):
             f"Behalten: {keep_count} Bilder\n"
             f"Gelöscht: {delete_count} Bilder"
         )
+        if raw_count:
+            message += f"\nNur JPG behalten: {raw_count} Bilder"
         if skipped_pairs:
             message += (
                 f"\n\n{len(skipped_pairs)} unbearbeitete Bilder wurden "
@@ -909,7 +912,6 @@ class EditingPanel(QWidget):
 
         self.pairs = []
         self.current_index = 0
-        self._undo_stack = []
         self.session_finished.emit()
 
     def _prepare_capture_datetimes(self, pairs: List[ImagePair]) -> None:
@@ -957,6 +959,8 @@ class EditingPanel(QWidget):
                 target_pairs,
                 on_progress=lambda done, _total: progress.set_progress(done),
             )
+
+            renamer.delete_dropped_raws(kept_pairs)
 
             # Save the original names/paths BEFORE renaming, so they
             # stay traceable in the DB regardless of the new filename.
