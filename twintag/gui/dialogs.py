@@ -7,12 +7,15 @@ from __future__ import annotations
 
 from typing import List
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QDialog,
     QDialogButtonBox,
     QLabel,
+    QProgressBar,
     QScrollArea,
     QTextEdit,
     QVBoxLayout,
@@ -151,11 +154,20 @@ class SummaryDialog(QDialog):
                 lines.append(f"  {names}")
             lines.append("")
 
+        dropped = [p for p in kept_pairs if p.drop_raw and p.has_raw]
+        if dropped:
+            lines.append(f"NUR JPG BEHALTEN - RAW LÖSCHEN ({len(dropped)}):")
+            lines.append("-" * 60)
+            lines.extend(f"  {pair.raw_path.name}" for pair in dropped)
+            lines.append("")
+
         if kept_pairs:
             lines.append(f"UMBENENNEN ({len(kept_pairs)}):")
             lines.append("-" * 60)
             for pair in kept_pairs:
                 for old_path in pair.all_paths:
+                    if pair.drop_raw and old_path == pair.raw_path:
+                        continue
                     new_name = (pair.new_stem or "?") + old_path.suffix
                     lines.append(f"  {old_path.name}  ->  {new_name}")
 
@@ -291,3 +303,43 @@ class AlreadyFormattedDialog(QDialog):
         """Whether the user checked 're-tag' for this pair."""
         checkbox = self._checkboxes.get(id(pair))
         return checkbox.isChecked() if checkbox is not None else False
+
+
+class ProgressDialog(QDialog):
+    """
+    Small progress dialog for the potentially slow steps in
+    EditingPanel.finish_editing()/_finalize(): resolving capture times
+    (can call exiftool once per not-yet-shown image) before the
+    summary can be built, and the actual delete/rename/DB-write after
+    the user confirms it. Both are short, bounded, must-finish-before-
+    continuing operations with no reason to let the user do anything
+    else meanwhile, so (per CLAUDE.md Code-Stil "Kein Threading") this
+    stays on the GUI thread and calls QApplication.processEvents() on
+    every step instead of spinning up a worker thread - the bar still
+    animates/paints because the loop driving it yields to Qt after
+    each step. No cancel button: these steps can't be safely stopped
+    partway through.
+    """
+
+    def __init__(self, label: str, total: int, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Bitte warten...")
+        self.setModal(True)
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowCloseButtonHint)
+        self.setMinimumWidth(380)
+
+        layout = QVBoxLayout(self)
+        self._label = QLabel(label)
+        layout.addWidget(self._label)
+
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, max(total, 1))
+        self.progress_bar.setValue(0)
+        layout.addWidget(self.progress_bar)
+
+    def set_label(self, text: str) -> None:
+        self._label.setText(text)
+
+    def set_progress(self, value: int) -> None:
+        self.progress_bar.setValue(value)
+        QApplication.processEvents()

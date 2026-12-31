@@ -1,7 +1,7 @@
 """
 Widget that shows one image (the JPG, if present - for a lone RAW, the
 camera preview embedded in the RAW file is extracted via exiftool and
-kept in memory instead, see ImageViewer._load_full_pixmap and
+kept in memory instead, see gui.thumbnails.load_full_pixmap and
 exif_reader.extract_embedded_preview) plus its tag input fields.
 
 No hardcoded fields - one input with autocomplete is generated
@@ -13,21 +13,24 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QEvent, QUrl, Qt, Signal
+from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
     QCompleter,
     QFormLayout,
     QFrame,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
+    QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
 from twintag.database.models import TagDefinition
-from twintag.image_processing.exif_reader import extract_embedded_preview
+from twintag.gui.thumbnails import load_full_pixmap
 from twintag.models.image_pair import ImagePair
 
 
@@ -76,6 +79,10 @@ class ImageViewer(QWidget):
 
     # Fires whenever the user changes a tag field.
     field_changed = Signal()
+    # "Exportieren..." clicked - EditingPanel owns the actual file
+    # move/save-dialog logic (see EditingPanel.export_current), this
+    # widget only reports the click.
+    export_requested = Signal()
 
     def __init__(
         self,
@@ -98,52 +105,64 @@ class ImageViewer(QWidget):
 
     def _build_ui(self) -> None:
         outer_layout = QVBoxLayout(self)
-        outer_layout.setSpacing(16)
+        outer_layout.setSpacing(8)
         outer_layout.setContentsMargins(0, 0, 0, 0)
 
         # Card 1: image + info
         image_card = QFrame()
         image_card.setObjectName("card")
         image_card_layout = QVBoxLayout(image_card)
-        image_card_layout.setContentsMargins(22, 20, 22, 20)
-        image_card_layout.setSpacing(12)
+        image_card_layout.setContentsMargins(14, 10, 14, 10)
+        image_card_layout.setSpacing(6)
 
+        image_heading_row = QHBoxLayout()
         image_heading = QLabel("Bild")
         image_heading.setObjectName("heading")
-        image_card_layout.addWidget(image_heading)
+        image_heading_row.addWidget(image_heading)
+        self.delete_status_label = QLabel("")
+        self.delete_status_label.setStyleSheet("color: #e5675f; font-weight: bold;")
+        image_heading_row.addWidget(self.delete_status_label)
+        image_heading_row.addStretch(1)
+
+        self.info_button = QPushButton("Info")
+        self.info_button.setToolTip("Dateiname und Aufnahmezeit anzeigen")
+        self.info_button.setEnabled(False)
+        self.info_button.clicked.connect(self._show_info)
+        image_heading_row.addWidget(self.info_button)
+
+        self.open_external_button = QPushButton("Öffnen")
+        self.open_external_button.setToolTip(
+            "Öffnet das Bild im Standard-Bildbetrachter des Betriebssystems "
+            "(z.B. zum genaueren Zoomen). Bei einem RAW ohne JPG wird die "
+            "RAW-Datei direkt geöffnet - ob der Betrachter sie darstellen "
+            "kann, hängt vom Betriebssystem/den installierten Programmen ab."
+        )
+        self.open_external_button.setEnabled(False)
+        self.open_external_button.clicked.connect(self._open_in_system_viewer)
+        image_heading_row.addWidget(self.open_external_button)
+
+        self.export_button = QPushButton("Exportieren...")
+        self.export_button.setToolTip(
+            "Speichert das Bild (bei einem Paar: JPG UND RAW) an einem "
+            "frei wählbaren Ort und entfernt es aus dieser Sitzung - für "
+            "Bilder, die behalten, aber nicht umbenannt/gelöscht oder in "
+            "die Datenbank aufgenommen werden sollen."
+        )
+        self.export_button.setEnabled(False)
+        self.export_button.clicked.connect(self.export_requested.emit)
+        image_heading_row.addWidget(self.export_button)
+
+        image_card_layout.addLayout(image_heading_row)
 
         self.image_label = QLabel("Kein Bild geladen")
         self.image_label.setAlignment(Qt.AlignCenter)
-        self.image_label.setMinimumSize(400, 300)
+        self.image_label.setMinimumSize(400, 200)
         self.image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.image_label.setStyleSheet(
             "background-color: #141417; color: #6a6a72; "
             "border-radius: 12px;"
         )
         image_card_layout.addWidget(self.image_label, stretch=1)
-        image_card_layout.addSpacing(8)
-
-        # Info section (not editable)
-        info_form = QFormLayout()
-        info_form.setHorizontalSpacing(20)
-        info_form.setVerticalSpacing(14)
-        info_form.setContentsMargins(0, 6, 0, 0)
-        self.filename_label = QLabel("-")
-        self.capture_time_label = QLabel("-")
-        self.capture_date_label = QLabel("-")
-        self.delete_status_label = QLabel("")
-        self.delete_status_label.setStyleSheet("color: #e5675f; font-weight: bold;")
-
-        def _row_label(text: str) -> QLabel:
-            row_label = QLabel(text)
-            row_label.setObjectName("rowLabel")
-            return row_label
-
-        info_form.addRow(_row_label("Aktueller Dateiname:"), self.filename_label)
-        info_form.addRow(_row_label("Aufnahmezeit:"), self.capture_time_label)
-        info_form.addRow(_row_label("Erkannter Aufnahmetag:"), self.capture_date_label)
-        info_form.addRow("", self.delete_status_label)
-        image_card_layout.addLayout(info_form)
 
         outer_layout.addWidget(image_card, stretch=1)
 
@@ -151,8 +170,8 @@ class ImageViewer(QWidget):
         tags_card = QFrame()
         tags_card.setObjectName("card")
         tags_card_layout = QVBoxLayout(tags_card)
-        tags_card_layout.setContentsMargins(22, 20, 22, 20)
-        tags_card_layout.setSpacing(12)
+        tags_card_layout.setContentsMargins(14, 10, 14, 10)
+        tags_card_layout.setSpacing(6)
 
         tags_heading = QLabel("Tags")
         tags_heading.setObjectName("heading")
@@ -165,15 +184,15 @@ class ImageViewer(QWidget):
         self._rebuild_tag_fields()
         tags_card_layout.addLayout(self.edit_form)
 
-        if not self._tag_definitions:
-            hint = QLabel(
-                "Keine Tags definiert. Lege im Startfenster über 'Neue "
-                "Datenbank erstellen...' Tags fest (z.B. Loktyp, "
-                "Loknummer, Wetter, ...)."
-            )
-            hint.setWordWrap(True)
-            hint.setObjectName("subtleLabel")
-            tags_card_layout.addWidget(hint)
+        self.no_tags_hint = QLabel(
+            "Keine Tags definiert. Lege im Startfenster über 'Neue "
+            "Datenbank erstellen...' Tags fest (z.B. Loktyp, "
+            "Loknummer, Wetter, ...)."
+        )
+        self.no_tags_hint.setWordWrap(True)
+        self.no_tags_hint.setObjectName("subtleLabel")
+        self.no_tags_hint.setVisible(not self._tag_definitions)
+        tags_card_layout.addWidget(self.no_tags_hint)
 
         outer_layout.addWidget(tags_card)
 
@@ -200,6 +219,7 @@ class ImageViewer(QWidget):
         """Rebuilds the input fields after the tag definitions change."""
         self._tag_definitions = tag_definitions
         self._rebuild_tag_fields()
+        self.no_tags_hint.setVisible(not tag_definitions)
 
     def set_tag_value_suggestions(self, tag_name: str, values: List[str]) -> None:
         """Sets the autocomplete suggestions for one tag field."""
@@ -213,14 +233,42 @@ class ImageViewer(QWidget):
     def load_pair(self, pair: ImagePair) -> None:
         """Shows the given image pair in the UI."""
         self._current_pair = pair
+        self.info_button.setEnabled(True)
+        self.open_external_button.setEnabled(True)
+        self.export_button.setEnabled(True)
 
         # Only reload/re-extract the full pixmap if the pair actually
-        # changed - resizeEvent() calls load_pair() with the same pair
-        # again just to rescale it.
+        # changed.
         if self._cached_pixmap_pair is not pair:
             self._cached_pixmap_pair = pair
-            self._cached_pixmap = self._load_full_pixmap(pair)
+            self._cached_pixmap = load_full_pixmap(pair)
 
+        self._update_image()
+
+        # Loaded lazily (see ImagePair.ensure_capture_datetime) -
+        # skipped during scan on purpose, so a large folder doesn't
+        # need hundreds of exiftool calls before the first image shows.
+        pair.ensure_capture_datetime()
+
+        if pair.marked_delete:
+            status = "ZUM LÖSCHEN MARKIERT"
+        elif pair.drop_raw:
+            status = "NUR JPG - RAW wird gelöscht"
+        else:
+            status = ""
+        self.delete_status_label.setText(status)
+
+        for tag_def in self._tag_definitions:
+            field_widget = self._tag_fields.get(tag_def.name)
+            if field_widget is None:
+                continue
+            field_widget.blockSignals(True)
+            field_widget.setText(pair.tag_values.get(tag_def.name, ""))
+            field_widget.blockSignals(False)
+
+    def _update_image(self) -> None:
+        """(Re)draws the current image at the label's size."""
+        pair = self._current_pair
         if self._cached_pixmap is None:
             if pair.jpg_path is not None:
                 self.image_label.setText(
@@ -235,11 +283,15 @@ class ImageViewer(QWidget):
                 )
             self.image_label.setPixmap(QPixmap())
         else:
+            # Scale to physical pixels, or Windows display scaling
+            # would blow up a too small image.
+            ratio = self.devicePixelRatioF()
             scaled = self._cached_pixmap.scaled(
-                self.image_label.size(),
+                self.image_label.size() * ratio,
                 Qt.KeepAspectRatio,
                 Qt.SmoothTransformation,
             )
+            scaled.setDevicePixelRatio(ratio)
             self.image_label.setPixmap(scaled)
             self.image_label.setToolTip(
                 ""
@@ -249,59 +301,43 @@ class ImageViewer(QWidget):
                 "RAW-Konverter, für die Bearbeitung aber ausreichend)."
             )
 
-        self.filename_label.setText(" + ".join(p.name for p in pair.all_paths))
-
-        # Loaded lazily (see ImagePair.ensure_capture_datetime) -
-        # skipped during scan on purpose, so a large folder doesn't
-        # need hundreds of exiftool calls before the first image shows.
-        pair.ensure_capture_datetime()
-        if pair.capture_datetime is not None:
-            self.capture_time_label.setText(
-                pair.capture_datetime.strftime("%Y-%m-%d %H:%M:%S")
-                + f"  ({'EXIF' if pair.capture_time_source == 'exif' else 'Dateisystem-Fallback'})"
-            )
-            self.capture_date_label.setText(pair.capture_datetime.strftime("%Y-%m-%d"))
+    def _info_text(self) -> str:
+        pair = self._current_pair
+        if pair.capture_datetime is None:
+            time = day = "unbekannt"
         else:
-            self.capture_time_label.setText("unbekannt")
-            self.capture_date_label.setText("unbekannt")
-
-        self.delete_status_label.setText(
-            "ZUM LÖSCHEN MARKIERT" if pair.marked_delete else ""
+            source = "EXIF" if pair.capture_time_source == "exif" else "Dateisystem-Fallback"
+            time = f"{pair.capture_datetime:%Y-%m-%d %H:%M:%S}  ({source})"
+            day = f"{pair.capture_datetime:%Y-%m-%d}"
+        return (
+            f"Aktueller Dateiname: {' + '.join(p.name for p in pair.all_paths)}\n"
+            f"Aufnahmezeit: {time}\n"
+            f"Erkannter Aufnahmetag: {day}"
         )
 
-        for tag_def in self._tag_definitions:
-            field_widget = self._tag_fields.get(tag_def.name)
-            if field_widget is None:
-                continue
-            field_widget.blockSignals(True)
-            field_widget.setText(pair.tag_values.get(tag_def.name, ""))
-            field_widget.blockSignals(False)
+    def _show_info(self) -> None:
+        if self._current_pair is not None:
+            QMessageBox.information(self, "Bildinfo", self._info_text())
 
-    @staticmethod
-    def _load_full_pixmap(pair: ImagePair) -> Optional[QPixmap]:
+    def _open_in_system_viewer(self) -> None:
         """
-        Loads the unscaled preview for `pair`: the JPG if present,
-        else the RAW file's embedded camera preview (see
-        exif_reader.extract_embedded_preview - kept in memory only,
-        never written to disk). None if neither worked.
+        Opens the currently shown image in the OS's default image viewer
+        (e.g. for zooming in further than this app's preview allows).
+        QDesktopServices.openUrl() delegates to the platform's own
+        file-association mechanism, so this needs no per-OS branching
+        and works unchanged on Linux, Windows and macOS.
         """
-        if pair.jpg_path is not None:
-            pixmap = QPixmap(str(pair.jpg_path))
-            return pixmap if not pixmap.isNull() else None
-
-        preview_bytes = extract_embedded_preview(pair.raw_path)
-        if preview_bytes is None:
-            return None
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(preview_bytes):
-            return None
-        return pixmap
+        if self._current_pair is None:
+            return
+        QDesktopServices.openUrl(
+            QUrl.fromLocalFile(str(self._current_pair.display_path))
+        )
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming convention)
         super().resizeEvent(event)
         if self._current_pair is not None:
-            # Rescale the image on resize
-            self.load_pair(self._current_pair)
+            # Only the image: load_pair() would overwrite what is being typed
+            self._update_image()
 
     def current_input(self) -> Dict[str, str]:
         """Current tag values (tag name -> value) from the input fields."""

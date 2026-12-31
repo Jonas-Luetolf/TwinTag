@@ -28,9 +28,12 @@ IS_MACOS = sys.platform == "darwin"
 APP_NAME = "TwinTag" if (IS_WINDOWS or IS_MACOS) else "twintag"
 
 # Version aus twintag/__init__.py (fuer das macOS-App-Bundle noetig).
+# Nur der numerische Teil: macOS erlaubt im Info.plist kein Suffix wie "rc2".
 _init_src = (ROOT / "twintag" / "__init__.py").read_text(encoding="utf-8")
-_m = re.search(r'__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', _init_src)
-VERSION = _m.group(1) if _m else "0.0.0"
+_m = re.search(r'__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)[^"]*"', _init_src)
+if not _m:
+    raise SystemExit("__version__ nicht in twintag/__init__.py gefunden")
+VERSION = _m.group(1)
 
 if IS_WINDOWS:
     ICON = ICONS / "twintag.ico"

@@ -1,43 +1,35 @@
 """
-Launcher hub window.
+Start tab: pick a database, import a folder.
 
-This is the actual "main window" shown when TwinTag starts with no
-command-line arguments. It asks what to do and opens a dedicated
-window per action:
+The "Start" tab of gui.main_window.MainWindow - formerly a standalone
+launcher window, now embedded as the first of three tabs:
 
 - "Datenbank auswählen": opens an existing SQLite database file
   (via an "open file" dialog), without defining tags.
 - "Neue Datenbank erstellen...": opens a dialog to create a new (or
   extend an existing) database including tag definitions
   (required/optional). Becomes the active database automatically.
-- "Ordner importieren": opens a folder picker and starts the usual
-  editing flow (see gui.edit_window.EditWindow) for that folder with
-  the currently selected database.
-
-Stays open for the whole app lifetime as the starting point - even
-while one or more EditWindow instances are open (so multiple folders
-can be imported one after another, or in parallel, without restarting
-TwinTag).
+- "Ordner importieren": opens a folder picker and - via
+  `folder_import_requested` - asks gui.main_window.MainWindow to start
+  an editing session for it (gui.editing_panel.EditingPanel.start_session).
+  Disabled while a session is already active (see
+  set_import_enabled()) - only one folder is edited at a time.
 
 Extensibility: built deliberately as a hub with several cards/actions,
-so more features can be added later without reworking the flow, e.g.:
-- "Fotos durchsuchen/anzeigen" (search/stats over already-processed
-  photos, see Database.get_all_photos())
-Not implemented yet - only the structure is prepared for it (see
-comments in _build_ui).
+so more features can be added later without reworking the flow.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Optional
+from typing import Optional
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
     QFrame,
     QLabel,
-    QMainWindow,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
@@ -46,30 +38,28 @@ from PySide6.QtWidgets import (
 
 from twintag.database.database import Database
 from twintag.gui.create_db_dialog import CreateDatabaseDialog
-from twintag.gui.edit_window import EditWindow
 
 
-class MainWindow(QMainWindow):
-    """Launcher hub: pick a database, import a folder."""
+class StartTab(QWidget):
+    """Start tab: pick/create a database, import a folder."""
 
-    def __init__(self):
-        super().__init__()
+    # Emitted when the user picked a folder to import, with the
+    # currently active database and the "include subfolders" setting.
+    folder_import_requested = Signal(Database, Path, bool)
+    # Emitted whenever another database becomes the active one.
+    database_changed = Signal(Database, Path)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
         self.db: Optional[Database] = None
         self.db_path: Optional[Path] = None
 
-        # Open EditWindow instances must be kept referenced, otherwise
-        # Python/Qt could garbage-collect them while still visible.
-        self._edit_windows: List[EditWindow] = []
-
-        self.setWindowTitle("TwinTag")
-        self.resize(560, 480)
         self._build_ui()
 
     # UI setup
 
     def _build_ui(self) -> None:
-        central = QWidget()
-        layout = QVBoxLayout(central)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(18)
 
@@ -102,17 +92,18 @@ class MainWindow(QMainWindow):
         self.db_path_label.setWordWrap(True)
         db_card_layout.addWidget(self.db_path_label)
 
-        self.select_db_button = QPushButton("Datenbank ausw\u00e4hlen")
+        self.select_db_button = QPushButton("Datenbank auswählen")
         self.select_db_button.setObjectName("primaryButton")
         self.select_db_button.clicked.connect(self.select_database)
         db_card_layout.addWidget(self.select_db_button)
 
         self.create_db_button = QPushButton("Neue Datenbank erstellen...")
-        self.create_db_button.setToolTip(
+        self._create_db_tooltip = (
             "Öffnet einen Dialog zum Anlegen einer neuen Datenbank inkl. "
             "Tag-Definition (Pflicht/Optional) - wird danach automatisch "
             "als aktive Datenbank übernommen."
         )
+        self.create_db_button.setToolTip(self._create_db_tooltip)
         self.create_db_button.clicked.connect(self.create_database)
         db_card_layout.addWidget(self.create_db_button)
 
@@ -138,14 +129,8 @@ class MainWindow(QMainWindow):
         self.import_button.clicked.connect(self.import_folder)
         actions_card_layout.addWidget(self.import_button)
 
-        # Room for a future button, e.g. "Fotos durchsuchen/anzeigen"
-        # (search/stats via Database.get_all_photos()), once a
-        # database is selected.
-
         layout.addWidget(actions_card)
         layout.addStretch(1)
-
-        self.setCentralWidget(central)
 
     # Actions
 
@@ -159,7 +144,7 @@ class MainWindow(QMainWindow):
         """
         path_str, _filter = QFileDialog.getOpenFileName(
             self,
-            "Datenbank \u00f6ffnen",
+            "Datenbank öffnen",
             str(Path.home()),
             "SQLite-Datenbank (*.db *.sqlite);;Alle Dateien (*)",
         )
@@ -173,7 +158,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(
                 self,
                 "Datenbankfehler",
-                f"Datenbank konnte nicht ge\u00f6ffnet werden:\n{exc}",
+                f"Datenbank konnte nicht geöffnet werden:\n{exc}",
             )
             return
 
@@ -208,31 +193,48 @@ class MainWindow(QMainWindow):
 
         self.import_button.setEnabled(True)
         self.import_button.setToolTip("")
+        self.database_changed.emit(new_db, new_db_path)
 
     def import_folder(self) -> None:
-        """Opens a folder picker and starts an EditWindow for it."""
+        """Opens a folder picker and requests an editing session for it."""
         if self.db is None:
             QMessageBox.information(
-                self, "Keine Datenbank", "Bitte zuerst eine Datenbank ausw\u00e4hlen."
+                self, "Keine Datenbank", "Bitte zuerst eine Datenbank auswählen."
             )
             return
 
         folder_str = QFileDialog.getExistingDirectory(
-            self, "Ordner zum Importieren ausw\u00e4hlen", str(Path.home())
+            self, "Ordner zum Importieren auswählen", str(Path.home())
         )
         if not folder_str:
             return
 
         folder = Path(folder_str)
         recursive = self.recursive_checkbox.isChecked()
+        self.folder_import_requested.emit(self.db, folder, recursive)
 
-        edit_window = EditWindow(self.db, folder, recursive=recursive)
-        self._edit_windows.append(edit_window)
-        edit_window.show()
+    def set_import_enabled(self, enabled: bool, tooltip: str = "") -> None:
+        """
+        Enables/disables "Ordner importieren" - used by MainWindow to
+        enforce that only one editing session is active at a time.
+        Switching the database is locked along with it: that closes the
+        connection the running session writes to when it finishes.
+        Has no effect if no database is selected yet (stays disabled
+        with its own tooltip in that case).
+        """
+        if self.db is None:
+            return
+        self.import_button.setEnabled(enabled)
+        self.import_button.setToolTip(tooltip)
+        self.select_db_button.setEnabled(enabled)
+        self.select_db_button.setToolTip(tooltip)
+        self.create_db_button.setEnabled(enabled)
+        self.create_db_button.setToolTip(
+            self._create_db_tooltip if enabled else tooltip
+        )
 
     # Lifecycle
 
-    def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming convention)
+    def close_database(self) -> None:
         if self.db is not None:
             self.db.close()
-        super().closeEvent(event)

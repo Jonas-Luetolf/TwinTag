@@ -37,13 +37,14 @@ $Root      = (Resolve-Path (Join-Path $ScriptDir "..\..")).Path
 $Dist      = Join-Path $Root "dist"
 $BundleDir = Join-Path $Dist "TwinTag"
 
-$ExifToolVersion = "13.59"
+$ExifToolVersion = "13.72"
 $ExifToolUrl = "https://sourceforge.net/projects/exiftool/files/exiftool-${ExifToolVersion}_64.zip/download"
 $Python = if ($env:PYTHON) { $env:PYTHON } else { "python" }
 
 # --- Version aus twintag/__init__.py -------------------------------------
 $initPy  = Get-Content (Join-Path $Root "twintag\__init__.py") -Raw
-$Version = if ($initPy -match '__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') { $Matches[1] } else { "0.0.0" }
+if ($initPy -notmatch '__version__\s*=\s*"([^"]+)"') { throw "__version__ nicht in twintag\__init__.py gefunden" }
+$Version = $Matches[1]
 
 Write-Host ">> TwinTag $Version - Windows-Installer-Build"
 Write-Host ">> Projekt : $Root"

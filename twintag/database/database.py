@@ -8,6 +8,12 @@ whether they're required is set via the launcher window ("Neue
 Datenbank erstellen...") or programmatically via define_tag().
 
 The database only stores images that were NOT deleted.
+
+current_*_path is stored relative to the database's folder (with "/"
+separators), so a collection can be moved as a whole. Files outside
+that folder keep their absolute path, as do older entries until they
+are repaired (see gui.inspector_tab). original_*_path only documents
+where a file came from and is stored as given.
 """
 
 from __future__ import annotations
@@ -15,7 +21,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Optional, Tuple
 
 from twintag.database.models import Photo, TagDefinition
 
@@ -32,6 +38,26 @@ class Database:
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._create_tables()
         self._migrate_schema()
+
+    # Paths
+
+    @property
+    def root(self) -> Path:
+        """Folder containing the database file."""
+        return self.db_path.resolve().parent
+
+    def is_below_root(self, path: Path) -> bool:
+        return Path(path).resolve().is_relative_to(self.root)
+
+    def stored_path(self, path: Optional[str]) -> Optional[str]:
+        """How a current_*_path is written, see module docstring."""
+        if not path:
+            return None
+        # Resolve the folder only, so a linked file keeps its own name.
+        absolute = Path(path).parent.resolve() / Path(path).name
+        if absolute.is_relative_to(self.root):
+            return absolute.relative_to(self.root).as_posix()
+        return str(absolute)
 
     # Schema
 
@@ -332,6 +358,21 @@ class Database:
         self._conn.commit()
         return cur.lastrowid
 
+    def get_all_photo_tags(self) -> Dict[int, Dict[str, str]]:
+        """Tag values of all photos: photo ID -> {tag name: value}."""
+        cur = self._conn.cursor()
+        cur.execute(
+            """
+            SELECT photo_tags.photo_id, tags.name, photo_tags.value
+            FROM photo_tags JOIN tags ON tags.id = photo_tags.tag_id
+            ORDER BY tags.id
+            """
+        )
+        result: Dict[int, Dict[str, str]] = {}
+        for row in cur.fetchall():
+            result.setdefault(row["photo_id"], {})[row["name"]] = row["value"]
+        return result
+
     # Photos
 
     def insert_photo(self, photo: Photo) -> int:
@@ -354,8 +395,8 @@ class Database:
                 photo.original_jpg_path,
                 photo.original_raw_path,
                 photo.new_filename,
-                photo.current_jpg_path,
-                photo.current_raw_path,
+                self.stored_path(photo.current_jpg_path),
+                self.stored_path(photo.current_raw_path),
                 photo.capture_datetime,
                 photo.created,
             ),
@@ -377,7 +418,40 @@ class Database:
         )
         return [Photo(**dict(row)) for row in cur.fetchall()]
 
+    def update_current_paths(
+        self, paths: Dict[int, Tuple[Optional[str], Optional[str]]]
+    ) -> None:
+        """
+        Sets (current_jpg_path, current_raw_path) per photo ID, all or
+        nothing. Values are written as given - pass them through
+        stored_path() first.
+        """
+        with self._conn:
+            self._conn.executemany(
+                "UPDATE photos SET current_jpg_path = ?, current_raw_path = ? "
+                "WHERE id = ?",
+                [(jpg, raw, photo_id) for photo_id, (jpg, raw) in paths.items()],
+            )
+
+    def backup(self) -> Path:
+        """Copies the database next to itself and returns the copy's path."""
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        target = self.db_path.with_name(
+            f"{self.db_path.stem}.backup-{stamp}{self.db_path.suffix}"
+        )
+        copy = sqlite3.connect(str(target))
+        try:
+            self._conn.backup(copy)
+        finally:
+            copy.close()
+        return target
+
     # Lifecycle
+
+    @property
+    def change_count(self) -> int:
+        """Grows with every write through this connection."""
+        return self._conn.total_changes
 
     def close(self) -> None:
         self._conn.close()

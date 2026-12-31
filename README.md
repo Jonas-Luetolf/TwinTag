@@ -17,9 +17,32 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
 
 ## Funktionsumfang
 
-- Startfenster zum Wählen oder Anlegen einer Datenbank (inkl.
-  Tag-Definition) und Importieren von Ordnern - auch mehrere
-  nacheinander, ohne Neustart.
+- Drei Tabs: **Start** (Datenbank wählen/anlegen inkl. Tag-Definition,
+  Ordner importieren - mehrere Ordner nacheinander, ohne Neustart),
+  **Taggen** (Explorer-artige Kachelansicht aller importierten
+  Bilder, von der aus einzelne Bilder geöffnet werden) und **Datenbank**
+  (erfasste Bilder ansehen).
+- Tab "Datenbank": zeigt die Ordner neben der
+  Datenbankdatei, durchsucht Dateinamen und Tag-Werte, filtert über
+  eine Seitenleiste nach Tags und Status (es werden nur Werte
+  angeboten, die zu den übrigen Filtern passen) und prüft, ob die erfassten Dateien noch vorhanden oder
+  verschoben sind. Doppelklick öffnet ein Bild mit der
+  Standardanwendung des Systems. Sortierbar nach Name,
+  Aufnahmezeit oder Tag. "Nicht erfasst" zeigt Bilder ohne
+  Datenbankeintrag; nur diese lassen sich direkt von dort zum Taggen
+  importieren. "Pfade reparieren" trägt bei verschobenen Bildern den
+  gefundenen Ort ein (nach einer Sicherungskopie der Datenbank).
+  Gibt es eine Datei mehrfach, wird nichts geraten.
+- Bildpfade werden relativ zum Ordner der Datenbank gespeichert, eine
+  Sammlung lässt sich also als Ganzes verschieben. Nur Bilder ausserhalb
+  dieses Ordners behalten absolute Pfade (mit Rückfrage beim Import).
+- In der Kachelansicht zeigt ein kleines Icon bereits getaggte Bilder,
+  ein rotes Icon zum Löschen vorgemerkte. Mehrere Kacheln auswählen
+  (Strg/Umschalt+Klick) und "Batch benennen" übernimmt die am ersten
+  ausgewählten Bild eingegebenen Tags auf alle anderen - praktisch für
+  mehrere Aufnahmen desselben Motivs. Doppelklick auf eine Kachel
+  öffnet genau dieses Bild im Bild-für-Bild-Ablauf ("◀ Übersicht"
+  oder Esc führt zurück).
 - Erkennt JPG+RAW-Paare automatisch über den Dateinamen. Einzelne
   JPGs oder RAWs funktionieren ebenso; für ein RAW ohne JPG kommt die
   Vorschau aus dem darin eingebetteten Kamera-Vorschaubild.
@@ -29,8 +52,14 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
   dich pro Datei entscheiden, ob sie erneut bearbeitet oder
   übersprungen wird - IDs bleiben dabei über alle Ordner/Läufe
   hinweg eindeutig.
-- Markieren zum Löschen, Undo (Strg+Z), vollständige
+- "Nur JPG": behält vom Paar nur das JPG, die RAW-Datei wird beim
+  Abschliessen gelöscht (vorher in der Zusammenfassung sichtbar).
+- Markieren zum Löschen (nochmal drücken hebt es auf), vollständige
   Tastatursteuerung mit gleichwertigen Buttons.
+- "Exportieren...": speichert das aktuelle Bild (bei einem Paar JPG
+  UND RAW zusammen) an einem frei wählbaren Ort und entfernt es aus
+  der Sitzung - für Bilder, die man behalten, aber nicht umbenennen/
+  löschen oder in die Datenbank aufnehmen will.
 - "Früh abschliessen": verarbeitet nur bereits bearbeitete Bilder,
   der Rest bleibt unangetastet im Ordner liegen.
 - Automatische Umbenennung nach dem Schema
@@ -79,15 +108,18 @@ Mac-Rechner, per GitHub Actions): [`packaging/README.md`](packaging/README.md).
 twintag
 ```
 
-öffnet das Startfenster: Datenbank auswählen oder neu anlegen (inkl.
-Tag-Definition), danach einen Ordner importieren. Das öffnet ein
-Bearbeitungsfenster, in dem du Bild für Bild die Tags ausfüllst oder
-zum Löschen markierst. Vor jeder tatsächlichen Änderung zeigt eine
-Zusammenfassung alle geplanten Löschungen/Umbenennungen zur
-Bestätigung.
+öffnet das Hauptfenster im Tab "Start": Datenbank auswählen oder neu
+anlegen (inkl. Tag-Definition), danach einen Ordner importieren. Das
+wechselt automatisch zum Tab "Taggen" mit einer Kachelansicht aller
+gefundenen Bilder. Von dort aus entweder "Bearbeitung starten", um sie
+wie gewohnt Bild für Bild zu taggen oder zum Löschen zu markieren,
+oder einzelne Kacheln per Doppelklick gezielt öffnen, oder mehrere
+Kacheln auswählen und per "Batch benennen" gemeinsam taggen. Vor jeder
+tatsächlichen Änderung zeigt eine Zusammenfassung alle geplanten
+Löschungen/Umbenennungen zur Bestätigung.
 
 Tastenkürzel: `Enter`/`→` speichert & geht weiter, `←` zurück, `Entf`
-markiert zum Löschen, `Strg+Z` macht die letzte Aktion rückgängig -
+markiert zum Löschen (nochmal hebt es auf) -
 jede Aktion hat zusätzlich einen gleichwertigen Button.
 
 ## Projektstruktur
@@ -95,7 +127,7 @@ jede Aktion hat zusätzlich einen gleichwertigen Button.
 ```
 twintag/
 ├── main.py                   # Einstiegspunkt
-├── gui/                       # Startfenster, Bearbeitungsfenster, Dialoge, Theme
+├── gui/                       # Hauptfenster mit 3 Tabs, Dialoge, Theme
 ├── database/                  # SQLite-Zugriff + Datenmodelle
 ├── image_processing/          # Ordner-Scan, EXIF, Umbenennen/Löschen
 └── models/                    # Laufzeit-Datenmodell (im Speicher)
@@ -103,8 +135,8 @@ twintag/
 
 ## Bekannte Einschränkungen
 
-- Keine Such- oder Statistikansicht über bereits erfasste Fotos (das
-  Datenbankschema ist dafür vorbereitet, aber noch nicht genutzt).
+- Keine Statistikansicht. Tags
+  umbenennen und Bilder neu taggen ist noch nicht möglich.
 - Für ein RAW ohne JPG gibt es nur eine Vorschau, wenn die Datei ein
   eingebettetes Kamera-Vorschaubild enthält.
 - Tags können aktuell nur beim Erstellen der Datenbank definiert

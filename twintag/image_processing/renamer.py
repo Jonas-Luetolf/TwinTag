@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List
+from typing import Callable, Dict, List, Optional
 
 from twintag.database.models import TagDefinition
 from twintag.models.image_pair import ImagePair
@@ -37,15 +37,21 @@ def sanitize_filename_part(value: str) -> str:
     return value
 
 
-def delete_marked_pairs(pairs: List[ImagePair]) -> List[Path]:
+def delete_marked_pairs(
+    pairs: List[ImagePair],
+    on_progress: Optional[Callable[[int, int], None]] = None,
+) -> List[Path]:
     """
     Deletes the files of every pair marked `marked_delete` (JPG and RAW
     together) and returns the paths actually deleted (for logging).
+
+    `on_progress(done, total)`, if given, is called once per marked
+    pair (not once per file) after it's been handled, so a caller can
+    drive a progress bar for large delete batches.
     """
     deleted: List[Path] = []
-    for pair in pairs:
-        if not pair.marked_delete:
-            continue
+    marked_pairs = [p for p in pairs if p.marked_delete]
+    for index, pair in enumerate(marked_pairs, start=1):
         for path in (pair.jpg_path, pair.raw_path):
             if path is None:
                 continue
@@ -54,7 +60,27 @@ def delete_marked_pairs(pairs: List[ImagePair]) -> List[Path]:
                 deleted.append(path)
             except OSError as exc:
                 raise OSError(f"Konnte Datei nicht löschen: {path} ({exc})") from exc
+        if on_progress is not None:
+            on_progress(index, len(marked_pairs))
     return deleted
+
+
+def delete_dropped_raws(pairs: List[ImagePair]) -> None:
+    """
+    Deletes the RAW of every pair marked `drop_raw` and clears its
+    raw_path, so only the JPG is renamed and recorded afterwards. A
+    pair without a JPG is left alone - its RAW is the only copy.
+    """
+    for pair in pairs:
+        if not (pair.drop_raw and pair.has_jpg and pair.has_raw):
+            continue
+        try:
+            pair.raw_path.unlink(missing_ok=True)
+        except OSError as exc:
+            raise OSError(
+                f"Konnte Datei nicht löschen: {pair.raw_path} ({exc})"
+            ) from exc
+        pair.raw_path = None
 
 
 def validate_required_tags(
@@ -147,13 +173,20 @@ def assign_ids_and_new_names(
             pair.new_stem = "_".join(parts)
 
 
-def rename_pairs_on_disk(pairs: List[ImagePair]) -> None:
+def rename_pairs_on_disk(
+    pairs: List[ImagePair],
+    on_progress: Optional[Callable[[int, int], None]] = None,
+) -> None:
     """
     Renames JPG and RAW files to pair.new_stem.
 
     Requires assign_ids_and_new_names() to have been called first.
+
+    `on_progress(done, total)`, if given, is called once per pair
+    after it's been renamed, so a caller can drive a progress bar for
+    large rename batches.
     """
-    for pair in pairs:
+    for index, pair in enumerate(pairs, start=1):
         if pair.new_stem is None:
             raise ValueError(f"Keine neue ID für Paar {pair.stem} vergeben.")
 
@@ -169,8 +202,14 @@ def rename_pairs_on_disk(pairs: List[ImagePair]) -> None:
             pair.raw_path.rename(new_raw_path)
             pair.raw_path = new_raw_path
 
+        if on_progress is not None:
+            on_progress(index, len(pairs))
 
-def finalize_pairs(pairs: List[ImagePair]):
+
+def finalize_pairs(
+    pairs: List[ImagePair],
+    on_progress: Optional[Callable[[int, int], None]] = None,
+):
     """
     Runs the first part of the final flow:
     1. remove deleted files
@@ -178,8 +217,9 @@ def finalize_pairs(pairs: List[ImagePair]):
 
     Returns (kept_pairs, deleted_paths). IDs are NOT assigned here -
     that happens separately via assign_ids_and_new_names(), so the
-    caller can show a summary in between.
+    caller can show a summary in between. `on_progress` is forwarded
+    to delete_marked_pairs().
     """
-    deleted_paths = delete_marked_pairs(pairs)
+    deleted_paths = delete_marked_pairs(pairs, on_progress=on_progress)
     kept_pairs = [p for p in pairs if not p.marked_delete]
     return kept_pairs, deleted_paths
