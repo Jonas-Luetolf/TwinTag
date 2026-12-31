@@ -35,7 +35,7 @@ for arg in "$@"; do
     esac
 done
 
-EXIFTOOL_VERSION="13.59"
+EXIFTOOL_VERSION="13.72"
 EXIFTOOL_URL="https://sourceforge.net/projects/exiftool/files/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz/download"
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
 
