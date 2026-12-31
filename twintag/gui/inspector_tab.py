@@ -11,14 +11,16 @@ section only offers the values that occur among the images matching all
 OTHER filters (e.g. after picking a Loktyp, only its Loknummern). Every entry
 is looked up on disk (image_processing.locator), so missing and moved
 files are visible. Double-click opens an image in the system's default
-application.
+application. Exported photos are previewed and opened as their newest
+export.
 
 Images below the root that belong to no database entry can be listed
 ("Nicht erfasst") and handed to a tagging session (import_requested).
 
-The only thing the tab writes is "Pfade reparieren": it stores where
-the files were found (relative to the root), after backing up the
-database. Files are never touched. Renaming tags and re-tagging are
+The tab writes two things, and never touches files: "Pfade reparieren"
+stores where the files were found (relative to the root), after backing
+up the database. "dieguten importieren" records which images in the
+export folders belong to which entry. Renaming tags and re-tagging are
 planned, not implemented.
 
 Indexing the root and matching the entries runs on a worker thread,
@@ -61,6 +63,7 @@ from twintag.gui.thumbnail_loader import ThumbnailLoader
 from twintag.gui.theme import ACCENT, DANGER
 from twintag.image_processing import locator
 from twintag.image_processing.scanner import (
+    EXPORT_FOLDER,
     JPG_EXTENSIONS,
     RAW_EXTENSIONS,
     SUPPORTED_EXTENSIONS,
@@ -72,6 +75,8 @@ _FILTER_PANEL_WIDTH = 250
 
 # Filter section key of the file status (tag sections use the tag name)
 _STATUS = None
+# ... and of the export state (a NUL can't be part of a tag name)
+_EXPORT = "\0export"
 
 # Virtual folders shown at the root next to the real ones
 _IN_ROOT = "in_root"
@@ -82,6 +87,14 @@ _STATUS_COMPLETE = "Vorhanden"
 _STATUS_MISSING = "Fehlt (ganz oder teilweise)"
 _STATUS_MOVED = "Verschoben"
 _STATUSES = (_STATUS_COMPLETE, _STATUS_MISSING, _STATUS_MOVED)
+
+_EXPORTED = f"In {EXPORT_FOLDER}"
+_NOT_EXPORTED = "Nicht exportiert"
+# Sections with a fixed set and order of values
+_FIXED_SECTIONS = {
+    _EXPORT: ("Export", (_EXPORTED, _NOT_EXPORTED)),
+    _STATUS: ("Status", _STATUSES),
+}
 
 # Sort modes; tag modes carry the tag name instead
 _SORT_NAME = ("name", False)
@@ -95,6 +108,8 @@ _FOLDER_ROLE = Qt.UserRole + 1
 
 def _values(entry: locator.LocatedPhoto, key: Optional[str]) -> List[str]:
     """What an entry offers to the filter section `key`."""
+    if key == _EXPORT:
+        return [_EXPORTED if entry.exports else _NOT_EXPORTED]
     if key is not _STATUS:
         return [entry.tags[key]] if key in entry.tags else []
     states = [_STATUS_MISSING if entry.missing else _STATUS_COMPLETE]
@@ -134,9 +149,16 @@ def _find_uncatalogued(
             photo = Photo(
                 -len(result) - 1, None, None, None, None, stem, None, None, None, ""
             )
-            result.append(
-                locator.LocatedPhoto(photo, {}, files.get("jpg"), files.get("raw"))
+            entry = locator.LocatedPhoto(
+                photo, {}, files.get("jpg"), files.get("raw")
             )
+            for image in files.values():
+                entry.sidecars += [
+                    p
+                    for p in locator.find_sidecars(image, index)
+                    if p not in entry.sidecars
+                ]
+            result.append(entry)
     return result
 
 
@@ -158,7 +180,7 @@ class _ScanTask(QRunnable):
         super().__init__()
         self._generation = generation
         self._root = root
-        self._rows = rows  # (Photo, tag values)
+        self._rows = rows  # (Photo, tag values, export paths)
         self._signals = signals
         self.cancelled = False
 
@@ -170,10 +192,10 @@ class _ScanTask(QRunnable):
                 cancelled=lambda: self.cancelled,
             )
             entries = []
-            for done, (photo, tags) in enumerate(self._rows, start=1):
+            for done, (photo, tags, exports) in enumerate(self._rows, start=1):
                 if self.cancelled:
                     return
-                entries.append(locator.locate_photo(photo, tags, index))
+                entries.append(locator.locate_photo(photo, tags, index, exports))
                 if done % 50 == 0 or done == len(self._rows):
                     self._signals.matching.emit(self._generation, done, len(self._rows))
             self._signals.finished.emit(self._generation, index, entries)
@@ -243,6 +265,10 @@ class InspectorTab(QWidget):
         self.repair_button.setVisible(False)
         self.repair_button.clicked.connect(self._repair_paths)
         heading_row.addWidget(self.repair_button)
+        self.export_import_button = QPushButton(f"{EXPORT_FOLDER} importieren")
+        self.export_import_button.setVisible(False)
+        self.export_import_button.clicked.connect(self._import_exports)
+        heading_row.addWidget(self.export_import_button)
         self.reload_button = QPushButton("Neu prüfen")
         self.reload_button.setToolTip("Ordner erneut nach den Bildern durchsuchen.")
         self.reload_button.setEnabled(False)
@@ -387,7 +413,11 @@ class InspectorTab(QWidget):
         """Only one tagging session can be active at a time."""
         self._import_enabled = enabled
         hint = "" if enabled else "Zuerst die aktuelle Sitzung abschließen oder beenden."
-        for button in (self.import_button, self.repair_button):
+        for button in (
+            self.import_button,
+            self.repair_button,
+            self.export_import_button,
+        ):
             button.setEnabled(enabled)
             button.setToolTip(hint)
 
@@ -408,10 +438,14 @@ class InspectorTab(QWidget):
         self._loaded_changes = self._db.change_count
 
         tags = self._db.get_all_photo_tags()
-        rows = [(p, tags.get(p.id, {})) for p in self._db.get_all_photos()]
-        self._sections = [t.name for t in self._db.get_tag_definitions()]
-        self._sections.append(_STATUS)
-        self._fill_sort_box(self._sections[:-1])
+        exports = self._db.get_all_exports()
+        rows = [
+            (p, tags.get(p.id, {}), exports.get(p.id, []))
+            for p in self._db.get_all_photos()
+        ]
+        tag_names = [t.name for t in self._db.get_tag_definitions()]
+        self._sections = [*tag_names, _EXPORT, _STATUS]
+        self._fill_sort_box(tag_names)
 
         self.status_label.setText("Ordner wird durchsucht...")
         self.progress_bar.setRange(0, 0)  # total unknown while walking
@@ -439,6 +473,7 @@ class InspectorTab(QWidget):
         self._uncatalogued = []
         self._repairs = {}
         self.repair_button.setVisible(False)
+        self.export_import_button.setVisible(False)
         self.uncatalogued_button.setVisible(False)
         self.import_button.setVisible(False)
         self._pairs = {}
@@ -480,6 +515,7 @@ class InspectorTab(QWidget):
         self._repairs = locator.find_repairs(entries, self._db.stored_path)
         self.repair_button.setText(f"Pfade reparieren ({len(self._repairs)})")
         self.repair_button.setVisible(bool(self._repairs))
+        self.export_import_button.setVisible(True)
         self._loader = ThumbnailLoader(self)
         self._loader.thumbnail_ready.connect(self._on_thumbnail_ready)
         if self._folder != self._root and self._folder not in index.folders:
@@ -534,6 +570,59 @@ class InspectorTab(QWidget):
         )
         self.reload()
 
+    # Exports
+
+    def _import_exports(self) -> None:
+        """Records which images of the export folders belong to which entry."""
+        title = f"{EXPORT_FOLDER} importieren"
+        if not self._index.has_export_folder:
+            QMessageBox.information(
+                self,
+                title,
+                f'Kein Ordner "{EXPORT_FOLDER}" unterhalb von {self._root} gefunden.',
+            )
+            return
+
+        matched, unmatched = locator.match_exports(
+            self._index.exports, [e.photo for e in self._entries]
+        )
+        recorded = {
+            path: photo_id
+            for photo_id, paths in self._db.get_all_exports().items()
+            for path in paths
+        }
+        added = [
+            (photo_id, stored)
+            for photo_id, path in matched
+            for stored in [self._db.stored_path(str(path))]
+            if recorded.get(stored) != photo_id
+        ]
+        # Records of exports that were deleted or moved in the meantime
+        removed = [p for p in recorded if not (self._root / p).is_file()]
+        try:
+            self._db.update_exports(added, removed)
+        except sqlite3.Error as exc:
+            QMessageBox.critical(self, title, f"Nichts geändert:\n{exc}")
+            return
+
+        text = (
+            f"{len(added)} Exporte neu zugeordnet, "
+            f"{len(matched) - len(added)} waren schon erfasst."
+        )
+        if removed:
+            text += f"\n{len(removed)} Einträge ohne Datei entfernt."
+        if unmatched:
+            names = "\n".join(sorted(p.name for p in unmatched)[:10])
+            if len(unmatched) > 10:
+                names += "\n..."
+            text += (
+                f"\n\n{len(unmatched)} ohne Original in der Datenbank, "
+                f"nicht importiert:\n{names}"
+            )
+        QMessageBox.information(self, title, text)
+        if added or removed:
+            self.reload()
+
     # Filters
 
     def _is_filtering(self) -> bool:
@@ -583,16 +672,16 @@ class InspectorTab(QWidget):
             for value in selected:
                 counts.setdefault(value, 0)
 
+            title, order = _FIXED_SECTIONS.get(key, (key, None))
             values = (
-                [v for v in _STATUSES if v in counts]
-                if key is _STATUS
+                [v for v in order if v in counts]
+                if order
                 else sorted(counts, key=str.casefold)
             )
             values = [v for v in values if needle in v.casefold()]
             if not values:
                 continue
 
-            title = "Status" if key is _STATUS else key
             if selected:
                 title += f" ({len(selected)})"
             section = QTreeWidgetItem(self.filter_tree, [title])
@@ -618,7 +707,7 @@ class InspectorTab(QWidget):
         ]
         links = [
             f'<a href="{i}" style="color: {ACCENT}; text-decoration: none;">'
-            f'{escape("Status" if key is _STATUS else key)}: {escape(value)} ✕</a>'
+            f'{escape(_FIXED_SECTIONS.get(key, (key,))[0])}: {escape(value)} ✕</a>'
             for i, (key, value) in enumerate(self._chips)
         ]
         if links:
@@ -847,6 +936,8 @@ class InspectorTab(QWidget):
             text += "\n(unvollständig)"
         elif entry.moved:
             text += "\n(verschoben)"
+        if entry.exports:
+            text += "\n(exportiert)"
 
         item = QListWidgetItem(self._placeholder_icon, text)
         item.setData(_ENTRY_ROLE, entry)
@@ -855,7 +946,7 @@ class InspectorTab(QWidget):
             item.setForeground(QColor(DANGER))
         self.list_widget.addItem(item)
 
-        if entry.path is None:
+        if entry.shown_path is None:
             item.setIcon(self.style().standardIcon(QStyle.SP_MessageBoxWarning))
             return
         self._items[photo_id] = item
@@ -865,8 +956,9 @@ class InspectorTab(QWidget):
         pair = self._pairs.setdefault(
             photo_id,
             ImagePair(
-                stem=entry.path.stem,
-                jpg_path=entry.jpg_path,
+                stem=entry.shown_path.stem,
+                # An export (any image format) is loaded like a JPG
+                jpg_path=entry.exports[-1] if entry.exports else entry.jpg_path,
                 raw_path=entry.raw_path,
             ),
         )
@@ -881,6 +973,11 @@ class InspectorTab(QWidget):
             lines.append("Fehlt: " + ", ".join(entry.missing))
         if entry.ambiguous:
             lines.append("Mehrere Kopien gefunden - wird nicht automatisch repariert.")
+        for label, paths in (
+            ("Bearbeitungsdatei", entry.sidecars),
+            ("Export", entry.exports),
+        ):
+            lines += [f"{label}: {p.name}" for p in paths]
         return "\n".join(lines)
 
     # Thumbnails
@@ -926,8 +1023,8 @@ class InspectorTab(QWidget):
             self._virtual_folder = target
         else:
             entry = item.data(_ENTRY_ROLE)
-            if entry.path is not None:
-                self._open(entry.path)
+            if entry.shown_path is not None:
+                self._open(entry.shown_path)
             return
         # Deferred: rebuilding the list right here would delete the
         # activated item while Qt still uses it.
@@ -940,13 +1037,14 @@ class InspectorTab(QWidget):
     def _show_context_menu(self, position) -> None:
         item = self.list_widget.itemAt(position)
         entry = item.data(_ENTRY_ROLE) if item is not None else None
-        if entry is None or entry.path is None:
+        if entry is None or entry.shown_path is None:
             return
         menu = QMenu(self)
         for label, path in (
             ("JPG öffnen", entry.jpg_path),
             ("RAW öffnen", entry.raw_path),
-            ("Ordner öffnen", entry.path.parent),
+            *((f"Export öffnen: {p.name}", p) for p in entry.exports),
+            ("Ordner öffnen", entry.path.parent if entry.path else None),
         ):
             if path is not None:
                 action = menu.addAction(label)
