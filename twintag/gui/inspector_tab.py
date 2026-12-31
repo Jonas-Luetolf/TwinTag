@@ -505,7 +505,7 @@ class InspectorTab(QWidget):
         if ambiguous:
             text += (
                 f"\n\n{ambiguous} Einträge sind nicht eindeutig (mehrere "
-                "passende Dateien) und bleiben unverändert."
+                "Dateien mit demselben Namen) und bleiben unverändert."
             )
         if missing:
             text += f"\n\n{missing} Einträge mit fehlenden Dateien."
@@ -879,6 +879,8 @@ class InspectorTab(QWidget):
         lines += [str(p) for p in (entry.jpg_path, entry.raw_path) if p is not None]
         if entry.missing:
             lines.append("Fehlt: " + ", ".join(entry.missing))
+        if entry.ambiguous:
+            lines.append("Mehrere Kopien gefunden - wird nicht automatisch repariert.")
         return "\n".join(lines)
 
     # Thumbnails

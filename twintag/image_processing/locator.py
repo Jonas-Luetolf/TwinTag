@@ -30,7 +30,7 @@ class LocatedPhoto:
     raw_path: Optional[Path] = None
     missing: List[str] = field(default_factory=list)  # names of files not found
     moved: bool = False  # found, but not where the database says
-    # "jpg_path"/"raw_path" where several files fit equally well
+    # "jpg_path"/"raw_path" where the file found may be just a copy
     ambiguous: Set[str] = field(default_factory=set)
 
     @property
@@ -99,9 +99,10 @@ def _find_file(
     if candidates:
         scores = [_common_tail(c.parts, wanted.parts) for c in candidates]
         best = candidates[scores.index(max(scores))]
-        # A copy below the root is shown, but while the recorded file
-        # still exists it must not replace the stored path.
-        ambiguous = outside or scores.count(max(scores)) > 1
+        # Names are unique per photo (date + ID), so several files of one
+        # name are copies/backups. The closest one is shown, but repair
+        # must not guess; neither while the recorded file still exists.
+        ambiguous = outside or len(candidates) > 1
         if wanted.is_absolute():
             moved = best.parts != wanted.parts
         else:
@@ -110,7 +111,7 @@ def _find_file(
             relative = best.relative_to(index.root).parts
             shorter = min(len(relative), len(wanted.parts))
             moved = _common_tail(relative, wanted.parts) < shorter
-        return best, moved, ambiguous
+        return best, moved or len(candidates) > 1, ambiguous
 
     # Not below the root - it may still be at its absolute location.
     if original.is_absolute() and original.is_file():
