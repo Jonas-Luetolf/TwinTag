@@ -118,6 +118,10 @@ main.py
   Pfade sind nicht verlässlich (absolut aus der GUI, relativ in älteren
   DBs, Ordner werden verschoben), daher sucht
   `image_processing/locator.py` per Dateiname unterhalb der Wurzel.
+  Namen werden in Unicode-NFC verglichen (macOS-Laufwerke liefern "ü"
+  auch zerlegt); neue Namensvergleiche müssen das ebenso tun. `._*`-Dateien
+  (macOS-Metadaten) ignorieren Index und Scanner
+  (`scanner.is_metadata_file`).
   Die Suche läuft in einem Worker-Thread (SQLite wird nur auf dem
   GUI-Thread gelesen). Geplant: Tags umbenennen, neu taggen.
   "Nicht erfasst": Bildpaare ohne DB-Eintrag; der Import läuft über
