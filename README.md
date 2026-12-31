@@ -22,7 +22,7 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
   **Taggen** (Explorer-artige Kachelansicht aller importierten
   Bilder, von der aus einzelne Bilder geöffnet werden) und **Datenbank**
   (erfasste Bilder ansehen).
-- Tab "Datenbank" (nur lesend): zeigt die Ordner neben der
+- Tab "Datenbank": zeigt die Ordner neben der
   Datenbankdatei, durchsucht Dateinamen und Tag-Werte, filtert über
   eine Seitenleiste nach Tags und Status (es werden nur Werte
   angeboten, die zu den übrigen Filtern passen) und prüft, ob die erfassten Dateien noch vorhanden oder
@@ -32,6 +32,7 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
   Datenbankeintrag; nur diese lassen sich direkt von dort zum Taggen
   importieren. "Pfade reparieren" trägt bei verschobenen Bildern den
   gefundenen Ort ein (nach einer Sicherungskopie der Datenbank).
+  Gibt es eine Datei mehrfach, wird nichts geraten.
 - Bildpfade werden relativ zum Ordner der Datenbank gespeichert, eine
   Sammlung lässt sich also als Ganzes verschieben. Nur Bilder ausserhalb
   dieses Ordners behalten absolute Pfade (mit Rückfrage beim Import).
