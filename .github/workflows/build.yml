@@ -45,6 +45,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/TwinTag-*-x86_64.AppImage
+          prerelease: ${{ contains(github.ref_name, 'rc') }}
 
   macos-dmg:
     name: macOS (DMG)
@@ -72,6 +73,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/TwinTag-*.dmg
+          prerelease: ${{ contains(github.ref_name, 'rc') }}
 
   windows-installer:
     name: Windows (Installer)
@@ -101,3 +103,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/TwinTag-*-Setup.exe
+          prerelease: ${{ contains(github.ref_name, 'rc') }}
