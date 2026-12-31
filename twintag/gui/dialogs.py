@@ -154,11 +154,20 @@ class SummaryDialog(QDialog):
                 lines.append(f"  {names}")
             lines.append("")
 
+        dropped = [p for p in kept_pairs if p.drop_raw and p.has_raw]
+        if dropped:
+            lines.append(f"NUR JPG BEHALTEN - RAW LÖSCHEN ({len(dropped)}):")
+            lines.append("-" * 60)
+            lines.extend(f"  {pair.raw_path.name}" for pair in dropped)
+            lines.append("")
+
         if kept_pairs:
             lines.append(f"UMBENENNEN ({len(kept_pairs)}):")
             lines.append("-" * 60)
             for pair in kept_pairs:
                 for old_path in pair.all_paths:
+                    if pair.drop_raw and old_path == pair.raw_path:
+                        continue
                     new_name = (pair.new_stem or "?") + old_path.suffix
                     lines.append(f"  {old_path.name}  ->  {new_name}")
 

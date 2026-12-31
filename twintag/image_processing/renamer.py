@@ -65,6 +65,24 @@ def delete_marked_pairs(
     return deleted
 
 
+def delete_dropped_raws(pairs: List[ImagePair]) -> None:
+    """
+    Deletes the RAW of every pair marked `drop_raw` and clears its
+    raw_path, so only the JPG is renamed and recorded afterwards. A
+    pair without a JPG is left alone - its RAW is the only copy.
+    """
+    for pair in pairs:
+        if not (pair.drop_raw and pair.has_jpg and pair.has_raw):
+            continue
+        try:
+            pair.raw_path.unlink(missing_ok=True)
+        except OSError as exc:
+            raise OSError(
+                f"Konnte Datei nicht löschen: {pair.raw_path} ({exc})"
+            ) from exc
+        pair.raw_path = None
+
+
 def validate_required_tags(
     pairs: List[ImagePair], tag_definitions: List[TagDefinition]
 ) -> List[tuple]:

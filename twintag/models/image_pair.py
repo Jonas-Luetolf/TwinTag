@@ -51,6 +51,7 @@ class ImagePair:
     tag_include_in_filename: Dict[str, bool] = field(default_factory=dict)
 
     marked_delete: bool = False
+    drop_raw: bool = False  # keep only the JPG, delete the RAW on finishing
     edited: bool = False
 
     # Set only after final ID assignment
@@ -114,6 +115,7 @@ class ImagePair:
             "tag_include_in_filename": dict(self.tag_include_in_filename),
             "marked_delete": self.marked_delete,
             "edited": self.edited,
+            "drop_raw": self.drop_raw,
         }
 
     def restore(self, snapshot: dict) -> None:
@@ -122,3 +124,4 @@ class ImagePair:
         self.tag_include_in_filename = dict(snapshot["tag_include_in_filename"])
         self.marked_delete = snapshot["marked_delete"]
         self.edited = snapshot["edited"]
+        self.drop_raw = snapshot["drop_raw"]
