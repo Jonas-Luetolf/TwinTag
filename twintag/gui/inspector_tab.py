@@ -871,7 +871,7 @@ class InspectorTab(QWidget):
             ),
         )
         self._pending[id(pair)] = photo_id
-        self._loader.submit(pair, _THUMBNAIL_SIZE)
+        self._loader.submit(pair, round(_THUMBNAIL_SIZE * self.devicePixelRatioF()))
 
     def _describe(self, entry: locator.LocatedPhoto) -> str:
         tags = ", ".join(f"{k}: {v}" for k, v in entry.tags.items()) or "Keine Tags"
@@ -894,6 +894,7 @@ class InspectorTab(QWidget):
         if photo_id is None:
             return  # belongs to a view that is no longer shown
         pixmap = QPixmap.fromImage(thumbnail) if thumbnail is not None else QPixmap()
+        pixmap.setDevicePixelRatio(self.devicePixelRatioF())
         self._thumbnails[photo_id] = pixmap
         self._set_thumbnail(self._items[photo_id], pixmap)
         self._update_progress()

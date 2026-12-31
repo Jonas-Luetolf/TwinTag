@@ -245,7 +245,7 @@ class GalleryTab(QWidget):
             if id(pair) in self._in_flight:
                 continue  # already queued from a previous refresh(), let it finish
             self._in_flight.add(id(pair))
-            self._loader.submit(pair, _THUMBNAIL_SIZE)
+            self._loader.submit(pair, round(_THUMBNAIL_SIZE * self.devicePixelRatioF()))
 
     # Thumbnails
 
@@ -265,6 +265,7 @@ class GalleryTab(QWidget):
         self._in_flight.discard(pair_id)
 
         pixmap = QPixmap.fromImage(thumbnail) if thumbnail is not None else QPixmap()
+        pixmap.setDevicePixelRatio(self.devicePixelRatioF())
         self._thumbnail_cache[pair_id] = pixmap
 
         item = self._items_by_id.get(pair_id)
