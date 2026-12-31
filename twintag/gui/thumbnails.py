@@ -22,12 +22,29 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QImage,
+    QImageIOHandler,
+    QImageReader,
+    QPainter,
+    QPen,
+    QPixmap,
+    QTransform,
+)
 
 from twintag.gui.theme import ACCENT, DANGER
-from twintag.image_processing.exif_reader import extract_embedded_preview
+from twintag.image_processing.exif_reader import (
+    extract_embedded_preview,
+    read_orientation,
+)
 from twintag.models.image_pair import ImagePair
+
+# EXIF orientation -> clockwise degrees (mirrored variants don't occur
+# with cameras).
+_ROTATION = {3: 180, 6: 90, 8: 270}
 
 
 def load_full_image(pair: ImagePair) -> Optional[QImage]:
@@ -40,15 +57,30 @@ def load_full_image(pair: ImagePair) -> Optional[QImage]:
     thread, see gui.thumbnail_loader.
     """
     if pair.jpg_path is not None:
-        image = QImage(str(pair.jpg_path))
+        reader = QImageReader(str(pair.jpg_path))
+        reader.setAutoTransform(True)  # portrait shots
+        image = reader.read()
         return image if not image.isNull() else None
 
     preview_bytes = extract_embedded_preview(pair.raw_path)
     if preview_bytes is None:
         return None
-    image = QImage()
-    if not image.loadFromData(preview_bytes):
+    data = QByteArray(preview_bytes)
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.ReadOnly)
+    reader = QImageReader(buffer)
+    reader.setAutoTransform(True)
+    has_own_orientation = (
+        reader.transformation() != QImageIOHandler.Transformation.TransformationNone
+    )
+    image = reader.read()
+    if image.isNull():
         return None
+    if not has_own_orientation:
+        # Previews usually carry none; the RAW itself knows it.
+        degrees = _ROTATION.get(read_orientation(pair.raw_path))
+        if degrees:
+            image = image.transformed(QTransform().rotate(degrees))
     return image
 
 
@@ -82,15 +114,17 @@ def compose_badge(pixmap: QPixmap, marked_delete: bool, edited: bool) -> QPixmap
     painter = QPainter(result)
     painter.setRenderHint(QPainter.Antialiasing)
 
-    diameter = max(14, min(result.width(), result.height()) // 4)
+    # The painter works in logical pixels, width()/height() don't.
+    size = result.deviceIndependentSize()
+    diameter = max(14, int(min(size.width(), size.height())) // 4)
     margin = 4
-    x = result.width() - diameter - margin
-    y = result.height() - diameter - margin
+    x = size.width() - diameter - margin
+    y = size.height() - diameter - margin
 
     color = QColor(DANGER) if marked_delete else QColor(ACCENT)
     painter.setBrush(QBrush(color))
     painter.setPen(QPen(QColor("#1b1b1f"), 2))
-    painter.drawEllipse(x, y, diameter, diameter)
+    painter.drawEllipse(QRectF(x, y, diameter, diameter))
 
     painter.setPen(QPen(QColor("#1b1b1f"), 2))
     cx, cy = x + diameter / 2, y + diameter / 2

@@ -150,6 +150,24 @@ def extract_embedded_preview(raw_path: Path) -> Optional[bytes]:
     return None
 
 
+def read_orientation(image_path: Path) -> int:
+    """EXIF orientation (1-8) of a file; 1 (upright) if unknown."""
+    if not exiftool_available():
+        return 1
+    try:
+        result = subprocess.run(
+            ["exiftool", "-n", "-s3", "-Orientation", str(image_path)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+            **_SUBPROCESS_KWARGS,
+        )
+        return int(result.stdout.strip())
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return 1
+
+
 def get_capture_datetime(image_path: Path) -> Tuple[datetime, str]:
     """
     Determines an image's capture time (JPG or RAW).
