@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QSizePolicy,
     QVBoxLayout,
@@ -104,21 +105,30 @@ class ImageViewer(QWidget):
 
     def _build_ui(self) -> None:
         outer_layout = QVBoxLayout(self)
-        outer_layout.setSpacing(16)
+        outer_layout.setSpacing(8)
         outer_layout.setContentsMargins(0, 0, 0, 0)
 
         # Card 1: image + info
         image_card = QFrame()
         image_card.setObjectName("card")
         image_card_layout = QVBoxLayout(image_card)
-        image_card_layout.setContentsMargins(22, 20, 22, 20)
-        image_card_layout.setSpacing(12)
+        image_card_layout.setContentsMargins(14, 10, 14, 10)
+        image_card_layout.setSpacing(6)
 
         image_heading_row = QHBoxLayout()
         image_heading = QLabel("Bild")
         image_heading.setObjectName("heading")
         image_heading_row.addWidget(image_heading)
+        self.delete_status_label = QLabel("")
+        self.delete_status_label.setStyleSheet("color: #e5675f; font-weight: bold;")
+        image_heading_row.addWidget(self.delete_status_label)
         image_heading_row.addStretch(1)
+
+        self.info_button = QPushButton("Info")
+        self.info_button.setToolTip("Dateiname und Aufnahmezeit anzeigen")
+        self.info_button.setEnabled(False)
+        self.info_button.clicked.connect(self._show_info)
+        image_heading_row.addWidget(self.info_button)
 
         self.open_external_button = QPushButton("Öffnen")
         self.open_external_button.setToolTip(
@@ -146,36 +156,13 @@ class ImageViewer(QWidget):
 
         self.image_label = QLabel("Kein Bild geladen")
         self.image_label.setAlignment(Qt.AlignCenter)
-        self.image_label.setMinimumSize(400, 300)
+        self.image_label.setMinimumSize(400, 200)
         self.image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.image_label.setStyleSheet(
             "background-color: #141417; color: #6a6a72; "
             "border-radius: 12px;"
         )
         image_card_layout.addWidget(self.image_label, stretch=1)
-        image_card_layout.addSpacing(8)
-
-        # Info section (not editable)
-        info_form = QFormLayout()
-        info_form.setHorizontalSpacing(20)
-        info_form.setVerticalSpacing(14)
-        info_form.setContentsMargins(0, 6, 0, 0)
-        self.filename_label = QLabel("-")
-        self.capture_time_label = QLabel("-")
-        self.capture_date_label = QLabel("-")
-        self.delete_status_label = QLabel("")
-        self.delete_status_label.setStyleSheet("color: #e5675f; font-weight: bold;")
-
-        def _row_label(text: str) -> QLabel:
-            row_label = QLabel(text)
-            row_label.setObjectName("rowLabel")
-            return row_label
-
-        info_form.addRow(_row_label("Aktueller Dateiname:"), self.filename_label)
-        info_form.addRow(_row_label("Aufnahmezeit:"), self.capture_time_label)
-        info_form.addRow(_row_label("Erkannter Aufnahmetag:"), self.capture_date_label)
-        info_form.addRow("", self.delete_status_label)
-        image_card_layout.addLayout(info_form)
 
         outer_layout.addWidget(image_card, stretch=1)
 
@@ -183,8 +170,8 @@ class ImageViewer(QWidget):
         tags_card = QFrame()
         tags_card.setObjectName("card")
         tags_card_layout = QVBoxLayout(tags_card)
-        tags_card_layout.setContentsMargins(22, 20, 22, 20)
-        tags_card_layout.setSpacing(12)
+        tags_card_layout.setContentsMargins(14, 10, 14, 10)
+        tags_card_layout.setSpacing(6)
 
         tags_heading = QLabel("Tags")
         tags_heading.setObjectName("heading")
@@ -197,15 +184,15 @@ class ImageViewer(QWidget):
         self._rebuild_tag_fields()
         tags_card_layout.addLayout(self.edit_form)
 
-        if not self._tag_definitions:
-            hint = QLabel(
-                "Keine Tags definiert. Lege im Startfenster über 'Neue "
-                "Datenbank erstellen...' Tags fest (z.B. Loktyp, "
-                "Loknummer, Wetter, ...)."
-            )
-            hint.setWordWrap(True)
-            hint.setObjectName("subtleLabel")
-            tags_card_layout.addWidget(hint)
+        self.no_tags_hint = QLabel(
+            "Keine Tags definiert. Lege im Startfenster über 'Neue "
+            "Datenbank erstellen...' Tags fest (z.B. Loktyp, "
+            "Loknummer, Wetter, ...)."
+        )
+        self.no_tags_hint.setWordWrap(True)
+        self.no_tags_hint.setObjectName("subtleLabel")
+        self.no_tags_hint.setVisible(not self._tag_definitions)
+        tags_card_layout.addWidget(self.no_tags_hint)
 
         outer_layout.addWidget(tags_card)
 
@@ -232,6 +219,7 @@ class ImageViewer(QWidget):
         """Rebuilds the input fields after the tag definitions change."""
         self._tag_definitions = tag_definitions
         self._rebuild_tag_fields()
+        self.no_tags_hint.setVisible(not tag_definitions)
 
     def set_tag_value_suggestions(self, tag_name: str, values: List[str]) -> None:
         """Sets the autocomplete suggestions for one tag field."""
@@ -245,6 +233,7 @@ class ImageViewer(QWidget):
     def load_pair(self, pair: ImagePair) -> None:
         """Shows the given image pair in the UI."""
         self._current_pair = pair
+        self.info_button.setEnabled(True)
         self.open_external_button.setEnabled(True)
         self.export_button.setEnabled(True)
 
@@ -283,25 +272,18 @@ class ImageViewer(QWidget):
                 "RAW-Konverter, für die Bearbeitung aber ausreichend)."
             )
 
-        self.filename_label.setText(" + ".join(p.name for p in pair.all_paths))
-
         # Loaded lazily (see ImagePair.ensure_capture_datetime) -
         # skipped during scan on purpose, so a large folder doesn't
         # need hundreds of exiftool calls before the first image shows.
         pair.ensure_capture_datetime()
-        if pair.capture_datetime is not None:
-            self.capture_time_label.setText(
-                pair.capture_datetime.strftime("%Y-%m-%d %H:%M:%S")
-                + f"  ({'EXIF' if pair.capture_time_source == 'exif' else 'Dateisystem-Fallback'})"
-            )
-            self.capture_date_label.setText(pair.capture_datetime.strftime("%Y-%m-%d"))
-        else:
-            self.capture_time_label.setText("unbekannt")
-            self.capture_date_label.setText("unbekannt")
 
-        self.delete_status_label.setText(
-            "ZUM LÖSCHEN MARKIERT" if pair.marked_delete else ""
-        )
+        if pair.marked_delete:
+            status = "ZUM LÖSCHEN MARKIERT"
+        elif pair.drop_raw:
+            status = "NUR JPG - RAW wird gelöscht"
+        else:
+            status = ""
+        self.delete_status_label.setText(status)
 
         for tag_def in self._tag_definitions:
             field_widget = self._tag_fields.get(tag_def.name)
@@ -310,6 +292,24 @@ class ImageViewer(QWidget):
             field_widget.blockSignals(True)
             field_widget.setText(pair.tag_values.get(tag_def.name, ""))
             field_widget.blockSignals(False)
+
+    def _info_text(self) -> str:
+        pair = self._current_pair
+        if pair.capture_datetime is None:
+            time = day = "unbekannt"
+        else:
+            source = "EXIF" if pair.capture_time_source == "exif" else "Dateisystem-Fallback"
+            time = f"{pair.capture_datetime:%Y-%m-%d %H:%M:%S}  ({source})"
+            day = f"{pair.capture_datetime:%Y-%m-%d}"
+        return (
+            f"Aktueller Dateiname: {' + '.join(p.name for p in pair.all_paths)}\n"
+            f"Aufnahmezeit: {time}\n"
+            f"Erkannter Aufnahmetag: {day}"
+        )
+
+    def _show_info(self) -> None:
+        if self._current_pair is not None:
+            QMessageBox.information(self, "Bildinfo", self._info_text())
 
     def _open_in_system_viewer(self) -> None:
         """

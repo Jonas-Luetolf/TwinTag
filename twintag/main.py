@@ -5,7 +5,7 @@ Usage (no arguments/options needed):
 
     twintag
 
-Opens the main window (Start/Übersicht/Bearbeiten tabs), where the
+Opens the main window (Start/Taggen/Datenbank tabs), where the
 database and import folder are picked interactively via file/folder
 dialogs - see gui.main_window.MainWindow.
 """

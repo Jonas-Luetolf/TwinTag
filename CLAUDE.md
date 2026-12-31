@@ -88,7 +88,7 @@ fuer genau diese Datei.
 
 ## Architektur
 
-Ein Hauptfenster mit vier Tabs (`QTabWidget`), alle bleiben die
+Ein Hauptfenster mit drei Tabs (`QTabWidget`), alle bleiben die
 ganze Laufzeit über erzeugt und am Leben - nichts wird pro Sitzung neu
 konstruiert:
 
@@ -101,16 +101,17 @@ main.py
        │     └─ import_folder()     → Ordner wählen → folder_import_requested-Signal
        │                                                     │
        │                                                     ▼
-       ├─ Tab "Übersicht"    gui/gallery_tab.py    GalleryTab
+       ├─ Tab "Taggen" (QStackedWidget mit zwei Seiten)
+       │   Übersicht         gui/gallery_tab.py    GalleryTab
        │     (Kachelansicht aller Bilder der aktuellen Sitzung;
        │      Doppelklick/„Batch benennen“ → Signale an MainWindow)
        │
-       └─ Tab "Bearbeiten"   gui/editing_panel.py  EditingPanel
+       │   Einzelbild        gui/editing_panel.py  EditingPanel
              (Bild-für-Bild-Erfassung; eine Instanz, wiederverwendet für
               jede Sitzung über start_session(), nicht pro Ordner neu erzeugt)
 ```
 
-- Vierter Tab **"Datenbank"** (`gui/inspector_tab.py`, `InspectorTab`):
+- Dritter Tab **"Datenbank"** (`gui/inspector_tab.py`, `InspectorTab`):
   reine Leseansicht der geladenen DB (Ordner, Suche, Filter-Seitenleiste,
   Existenzprüfung). Filter sind facettiert: jeder Abschnitt zeigt nur
   Werte der Bilder, die zu allen ANDEREN Filtern passen. Wurzel ist der Ordner der DB-Datei. Gespeicherte
@@ -122,6 +123,14 @@ main.py
   "Nicht erfasst": Bildpaare ohne DB-Eintrag; der Import läuft über
   `import_requested` → `start_session(..., only=Dateien)`, damit bereits
   erfasste Bilder nie doppelt in die DB kommen.
+
+- Getaggt wird immer von der Übersicht aus: sie öffnet die
+  Einzelbild-Seite, "◀ Übersicht"/Esc (`close_editor()`, übernimmt die
+  Eingaben) führt zurück. Abgeschlossen wird über die Übersicht oder die
+  Nachfrage beim letzten Bild.
+  `editor_requested` holt die Einzelbild-Seite nach vorne, wenn beim
+  Abschließen Pflicht-Tags fehlen. Im Folgenden meint "Bearbeiten-Tab"
+  diese Einzelbild-Seite.
 
 - `MainWindow._connect_signals()` ist die einzige Stelle, die die
   Tabs verdrahtet (keine Tab-übergreifende Logik in den Tabs selbst).
@@ -141,28 +150,24 @@ main.py
   ("Batch benennen": Tags des ersten Bildes werden nach dem Speichern
   per `save_and_next()`/`_finish_batch()` auf alle anderen `pairs`
   übernommen, danach zurück zur Übersicht über das `batch_finished`-Signal).
-  Während des Batch-Modus bleiben Löschen (`mark_delete_current()`)
-  und Rückgängig (`undo()`) absichtlich aktiv (nur Vor/Zurück/
-  "Tags von vorherigem übernehmen"/Abschluss-Buttons sind gesperrt) -
-  beide wirken dort nur auf das gerade gezeigte (erste) Batch-Bild und
-  navigieren nicht weg, da es im Batch-Modus kein "nächstes Bild" gibt.
-  `mark_pairs_deleted(pairs)` markiert beliebige Paare direkt (mit
-  Undo-Eintrag je Paar, ohne Navigation) - wird von `GalleryTab`s
-  Mehrfachauswahl-Löschen benutzt (s.u.), nicht vom Bearbeiten-Tab selbst.
+  Während des Batch-Modus bleibt Löschen (`mark_delete_current()`)
+  absichtlich aktiv (nur Vor/Zurück/"Tags von vorherigem übernehmen"
+  sind gesperrt) - es wirkt dort nur auf das gerade gezeigte (erste)
+  Batch-Bild und navigiert nicht weg. Es gibt bewusst **kein Undo**:
+  "Löschen" und "Nur JPG" sind Umschalter (nochmal drücken hebt auf),
+  `mark_pairs_deleted(pairs, deleted)` ebenso für die Mehrfachauswahl
+  (Entf) in `GalleryTab`.
+  `toggle_jpg_only_current()` ("Nur JPG") setzt `ImagePair.drop_raw`;
+  wie Löschen nur vorgemerkt, die RAW-Datei wird erst beim Abschließen
+  gelöscht (`renamer.delete_dropped_raws()`, vor dem Umbenennen).
   `export_current()` (Button "Exportieren..." in `ImageViewer`, neben
   "Öffnen") verschiebt das aktuelle Paar (JPG UND
   RAW zusammen, via `QFileDialog.getSaveFileName` + `shutil.move`) an
   einen frei gewählten Ort und entfernt es sofort aus `self.pairs` -
   für Bilder, die man behalten, aber nicht umbenennen/löschen/in die
-  DB aufnehmen will. Im Gegensatz zu `mark_delete_current()`/`undo()`
-  NICHT rückgängig machbar (echte Dateisystemänderung, kein reiner
-  In-Memory-Zustand) und im Batch-Modus gesperrt (würde den Index, auf
-  den `batch_pairs` zeigt, verschieben). Da dies - anders als
-  Löschen/Markieren - die Länge von `self.pairs` ändert, muss
-  `_undo_stack` dabei explizit nachgeführt werden: Einträge mit dem
-  entfernten Index werden verworfen, alle dahinterliegenden Indizes um
-  1 verringert (sonst würde ein späteres `undo()` das falsche Bild
-  überschreiben).
+  DB aufnehmen will. NICHT rückgängig machbar (echte
+  Dateisystemänderung, kein reiner In-Memory-Zustand) und im
+  Batch-Modus gesperrt (würde `self.pairs` während des Batchs ändern).
 - **`GalleryTab`** zeigt `EditingPanel.pairs` als Kacheln
   (`QListWidget` im IconMode). Einzel-/Strg-/Umschalt-Klick wählt aus
   (für Batch-Tagging), Doppelklick positioniert nur den Cursor in
@@ -337,7 +342,7 @@ danach aufrufen (siehe `start_tab.StartTab._apply_new_database`).
    Pfeil-links/rechts wird von QLineEdit/QComboBox intern für die
    Cursor-Bewegung verbraucht, wenn der Fokus dort liegt. Deshalb gibt
    es zusätzlich echte Buttons für jede Aktion (Navigation, Speichern,
-   Löschen, Undo) - Tastenkürzel sind ein Komfort-Extra, nie der einzige
+   Löschen) - Tastenkürzel sind ein Komfort-Extra, nie der einzige
    Weg.
 3. **Viewer nicht aktualisiert vor Programmablauf-Verzweigung**: Wenn
    Tag-Werte PROGRAMMATISCH gesetzt werden (nicht durch Tippen in ein
@@ -354,7 +359,7 @@ danach aufrufen (siehe `start_tab.StartTab._apply_new_database`).
    setzen) IMMER Identität prüfen (`p is target`), nie `list.index()`
    oder `==`.
 5. **`QShortcut`-Kontext in `EditingPanel`**: Alle Shortcuts dort
-   (Pfeiltasten, Enter, Entf, Strg+Z) brauchen explizit
+   (Pfeiltasten, Enter, Entf, Esc) brauchen explizit
    `setContext(Qt.WidgetWithChildrenShortcut)`. Der Default
    (`Qt.WindowShortcut`) würde sie im GESAMTEN `MainWindow` aktiv
    machen, also auch während der Start- oder Übersicht-Tab sichtbar
