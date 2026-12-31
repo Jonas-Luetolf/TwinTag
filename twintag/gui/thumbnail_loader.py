@@ -8,7 +8,7 @@ doing it on the GUI thread, even split into small deferred chunks via
 QTimer, still caused noticeable stutter/blocking for a folder with
 many images. ThumbnailLoader runs that decoding on a small pool of
 worker threads instead, so the GUI (including starting to tag images
-in the "Bearbeiten" tab right away) stays fully responsive while a
+in the editor right away) stays fully responsive while a
 folder's previews are still loading.
 
 This is a deliberate, scoped exception to the project's "no threading"

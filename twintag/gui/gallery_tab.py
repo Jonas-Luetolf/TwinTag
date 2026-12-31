@@ -1,23 +1,26 @@
 """
-Gallery tab ("Übersicht"): explorer-like tile view of every image in
+Overview page of the "Taggen" tab: explorer-like tile view of every image in
 the current editing session (gui.editing_panel.EditingPanel.pairs).
 
 - Single/Ctrl/Shift click selects tiles (for batch tagging), exactly
   like a file manager.
-- Double-click opens that image directly in the "Bearbeiten" tab, at
+- Double-click opens that image in the editor page, at
   its place in the normal walkthrough (see
   EditingPanel.jump_to_index) - Prev/Next etc. keep working normally
   from there; double-click only moves the cursor, it doesn't start a
   separate "single image" mode.
-- "Bearbeitung starten/fortsetzen" jumps to the first not-yet-edited
+- "Taggen starten/fortsetzen" jumps to the first not-yet-edited
   image (EditingPanel.start_walkthrough).
 - "Batch benennen" (enabled from 2 selected tiles) tags the first
   selected image, then copies its tags onto the rest
   (EditingPanel.start_batch) - see editing_panel.py for the actual
   copy logic; this tab only gathers the selection.
 - Entf/Delete with one or more tiles selected marks all of them for
-  deletion directly (EditingPanel.mark_pairs_deleted) - no need to
-  open "Bearbeiten" just to delete-mark images.
+  deletion directly, or unmarks them if all already are
+  (EditingPanel.mark_pairs_deleted) - no need to
+  open the editor just to delete-mark images.
+- "Abschließen"/"Früh abschließen" finish the session from here
+  (EditingPanel.finish_editing).
 
 Each tile shows a thumbnail with a small status badge (see
 gui.thumbnails.compose_badge): red if marked for deletion (takes
@@ -27,7 +30,7 @@ Thumbnails load in the BACKGROUND (gui.thumbnail_loader.ThumbnailLoader,
 a small worker-thread pool), not on the GUI thread: tiles appear
 immediately with a placeholder icon and get their real thumbnail as
 soon as a worker finishes decoding it, while the rest of the app -
-including switching straight to "Bearbeiten" and tagging - stays fully
+including opening the editor and tagging - stays fully
 responsive. A progress bar shows how many are still loading.
 """
 
@@ -63,6 +66,7 @@ class GalleryTab(QWidget):
     batch_requested = Signal(list)
     walkthrough_requested = Signal()
     delete_requested = Signal(list)
+    finish_requested = Signal(bool)  # only_processed
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -94,7 +98,7 @@ class GalleryTab(QWidget):
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(14)
 
-        heading = QLabel("Übersicht")
+        heading = QLabel("Taggen")
         heading.setObjectName("heading")
         layout.addWidget(heading)
 
@@ -134,7 +138,7 @@ class GalleryTab(QWidget):
         button_row = QHBoxLayout()
         button_row.setSpacing(10)
 
-        self.walkthrough_button = QPushButton("Bearbeitung starten/fortsetzen")
+        self.walkthrough_button = QPushButton("Taggen starten/fortsetzen")
         self.walkthrough_button.setObjectName("primaryButton")
         self.walkthrough_button.clicked.connect(self._on_walkthrough_clicked)
         button_row.addWidget(self.walkthrough_button)
@@ -150,6 +154,33 @@ class GalleryTab(QWidget):
         button_row.addWidget(self.batch_button)
 
         layout.addLayout(button_row)
+
+        finish_row = QHBoxLayout()
+        finish_row.setSpacing(10)
+        self.finish_button = QPushButton("Abschließen")
+        self.finish_button.clicked.connect(
+            lambda: self.finish_requested.emit(False)
+        )
+        finish_row.addWidget(self.finish_button)
+        self.finish_processed_button = QPushButton("Früh abschließen")
+        self.finish_processed_button.setToolTip(
+            "Verarbeitet nur Bilder, die bereits getaggt oder zum Löschen "
+            "markiert wurden."
+        )
+        self.finish_processed_button.clicked.connect(
+            lambda: self.finish_requested.emit(True)
+        )
+        finish_row.addWidget(self.finish_processed_button)
+        layout.addLayout(finish_row)
+        self._set_session_buttons_enabled(False)
+
+    def _set_session_buttons_enabled(self, enabled: bool) -> None:
+        for button in (
+            self.walkthrough_button,
+            self.finish_button,
+            self.finish_processed_button,
+        ):
+            button.setEnabled(enabled)
 
     # Public API
 
@@ -175,6 +206,7 @@ class GalleryTab(QWidget):
 
         self.list_widget.clear()
         self._items_by_id = {}
+        self._set_session_buttons_enabled(bool(self._pairs))
 
         if not self._pairs:
             self._pending_thumbnail_count = 0

@@ -107,21 +107,3 @@ class ImagePair:
             for name in required_tag_names
             if not self.tag_values.get(name, "").strip()
         ]
-
-    def snapshot(self) -> dict:
-        """Copy of the editable fields, for undo."""
-        return {
-            "tag_values": dict(self.tag_values),
-            "tag_include_in_filename": dict(self.tag_include_in_filename),
-            "marked_delete": self.marked_delete,
-            "edited": self.edited,
-            "drop_raw": self.drop_raw,
-        }
-
-    def restore(self, snapshot: dict) -> None:
-        """Restores editable fields from a snapshot (undo)."""
-        self.tag_values = dict(snapshot["tag_values"])
-        self.tag_include_in_filename = dict(snapshot["tag_include_in_filename"])
-        self.marked_delete = snapshot["marked_delete"]
-        self.edited = snapshot["edited"]
-        self.drop_raw = snapshot["drop_raw"]
