@@ -238,39 +238,12 @@ class ImageViewer(QWidget):
         self.export_button.setEnabled(True)
 
         # Only reload/re-extract the full pixmap if the pair actually
-        # changed - resizeEvent() calls load_pair() with the same pair
-        # again just to rescale it.
+        # changed.
         if self._cached_pixmap_pair is not pair:
             self._cached_pixmap_pair = pair
             self._cached_pixmap = load_full_pixmap(pair)
 
-        if self._cached_pixmap is None:
-            if pair.jpg_path is not None:
-                self.image_label.setText(
-                    f"Bild konnte nicht geladen werden:\n{pair.jpg_path.name}"
-                )
-            else:
-                # Lone RAW with no extractable preview (exiftool
-                # missing, or the file has none of the known preview
-                # tags). Tagging/renaming still works, just no preview.
-                self.image_label.setText(
-                    f"Keine Vorschau verfügbar (RAW ohne JPG):\n{pair.raw_path.name}"
-                )
-            self.image_label.setPixmap(QPixmap())
-        else:
-            scaled = self._cached_pixmap.scaled(
-                self.image_label.size(),
-                Qt.KeepAspectRatio,
-                Qt.SmoothTransformation,
-            )
-            self.image_label.setPixmap(scaled)
-            self.image_label.setToolTip(
-                ""
-                if pair.jpg_path is not None
-                else "Vorschau aus dem in der RAW-Datei eingebetteten "
-                "Kamera-JPEG (nicht 1:1 identisch mit einem eigenen "
-                "RAW-Konverter, für die Bearbeitung aber ausreichend)."
-            )
+        self._update_image()
 
         # Loaded lazily (see ImagePair.ensure_capture_datetime) -
         # skipped during scan on purpose, so a large folder doesn't
@@ -292,6 +265,41 @@ class ImageViewer(QWidget):
             field_widget.blockSignals(True)
             field_widget.setText(pair.tag_values.get(tag_def.name, ""))
             field_widget.blockSignals(False)
+
+    def _update_image(self) -> None:
+        """(Re)draws the current image at the label's size."""
+        pair = self._current_pair
+        if self._cached_pixmap is None:
+            if pair.jpg_path is not None:
+                self.image_label.setText(
+                    f"Bild konnte nicht geladen werden:\n{pair.jpg_path.name}"
+                )
+            else:
+                # Lone RAW with no extractable preview (exiftool
+                # missing, or the file has none of the known preview
+                # tags). Tagging/renaming still works, just no preview.
+                self.image_label.setText(
+                    f"Keine Vorschau verfügbar (RAW ohne JPG):\n{pair.raw_path.name}"
+                )
+            self.image_label.setPixmap(QPixmap())
+        else:
+            # Scale to physical pixels, or Windows display scaling
+            # would blow up a too small image.
+            ratio = self.devicePixelRatioF()
+            scaled = self._cached_pixmap.scaled(
+                self.image_label.size() * ratio,
+                Qt.KeepAspectRatio,
+                Qt.SmoothTransformation,
+            )
+            scaled.setDevicePixelRatio(ratio)
+            self.image_label.setPixmap(scaled)
+            self.image_label.setToolTip(
+                ""
+                if pair.jpg_path is not None
+                else "Vorschau aus dem in der RAW-Datei eingebetteten "
+                "Kamera-JPEG (nicht 1:1 identisch mit einem eigenen "
+                "RAW-Konverter, für die Bearbeitung aber ausreichend)."
+            )
 
     def _info_text(self) -> str:
         pair = self._current_pair
@@ -328,8 +336,8 @@ class ImageViewer(QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming convention)
         super().resizeEvent(event)
         if self._current_pair is not None:
-            # Rescale the image on resize
-            self.load_pair(self._current_pair)
+            # Only the image: load_pair() would overwrite what is being typed
+            self._update_image()
 
     def current_input(self) -> Dict[str, str]:
         """Current tag values (tag name -> value) from the input fields."""
