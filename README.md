@@ -33,6 +33,13 @@ Art von Fotosammlung (Vogelbeobachtung, Autos, Flugzeuge, ...).
   importieren. "Pfade reparieren" trägt bei verschobenen Bildern den
   gefundenen Ort ein (nach einer Sicherungskopie der Datenbank).
   Gibt es eine Datei mehrfach, wird nichts geraten.
+  Bearbeitungsdateien (`.xmp`, `.rrdata`) werden beim Foto angezeigt.
+  "dieguten importieren" ordnet die Bilder aus `dieguten`-Ordnern
+  (unterhalb des Datenbankordners) anhand des Namens dem Original zu
+  (`Name`, `Name_edited`, `Name_edited_...`); Exporte ohne Original
+  werden nicht übernommen. Der Filter "Export" zeigt danach, was
+  exportiert ist. Exportierte Fotos werden mit ihrem neusten Export als
+  Vorschau gezeigt, und Doppelklick öffnet diesen.
 - Bildpfade werden relativ zum Ordner der Datenbank gespeichert, eine
   Sammlung lässt sich also als Ganzes verschieben. Nur Bilder ausserhalb
   dieses Ordners behalten absolute Pfade (mit Rückfrage beim Import).

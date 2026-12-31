@@ -123,9 +123,16 @@ main.py
   "Nicht erfasst": Bildpaare ohne DB-Eintrag; der Import läuft über
   `import_requested` → `start_session(..., only=Dateien)`, damit bereits
   erfasste Bilder nie doppelt in die DB kommen.
-  Einziger Schreibzugriff: "Pfade reparieren" (`locator.find_repairs` →
-  `Database.backup()` + `update_current_paths()`); mehrdeutige und
-  fehlende Dateien bleiben unverändert.
+  Schreibzugriffe: "Pfade reparieren" (`locator.find_repairs` →
+  `Database.backup()` + `update_current_paths()`; mehrdeutige und
+  fehlende Dateien bleiben unverändert) und "dieguten importieren"
+  (`locator.match_exports` → Tabelle `photo_exports`).
+  Bilder in `dieguten`-Ordnern (`scanner.EXPORT_FOLDER`, vorerst fest,
+  später Einstellung) gelten nie als Originale: der Index führt sie
+  getrennt, rekursive Scans überspringen sie. Bearbeitungsdateien
+  (`.xmp`/`.rrdata`) werden nur angezeigt; sie entstehen beim Nutzer
+  erst nach dem Taggen. Wer später aus der DB heraus umbenennt, muss
+  sie und die Exporte mitbehandeln.
 
 - Getaggt wird immer von der Übersicht aus: sie öffnet die
   Einzelbild-Seite, "◀ Übersicht"/Esc (`close_editor()`, übernimmt die
@@ -296,7 +303,7 @@ SQLite, ein File pro "Sammlung", schemafrei erweiterbar via
 bei Schemaänderungen: immer eine Migration ergänzen, nie nur
 `_create_tables()` ändern, sonst brechen bestehende `.db`-Dateien).
 
-Tabellen: `tags`, `photos` (mit `original_*_path` UND `current_*_path`
+Tabellen: `tags`, `photo_exports`, `photos` (mit `original_*_path` UND `current_*_path`
 - letzteres wird erst nach dem Umbenennen befüllt), `photo_tags`.
 Gelöschte Fotos werden nie in die DB geschrieben.
 
