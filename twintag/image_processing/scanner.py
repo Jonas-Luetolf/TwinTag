@@ -96,6 +96,14 @@ def is_export_folder(name: str) -> bool:
     return name.casefold() == EXPORT_FOLDER
 
 
+def is_metadata_file(name: str) -> bool:
+    """
+    "._<name>" files macOS puts next to each file on network and exFAT
+    drives. They carry the image's extension but are no images.
+    """
+    return name.startswith("._")
+
+
 def _iter_files(folder: Path, recursive: bool):
     if recursive:
         # Exports are not originals; only the chosen folder itself may
@@ -123,6 +131,8 @@ def scan_folder(folder: Path, recursive: bool = False) -> ScanResult:
     raw_count = 0
 
     for path in _iter_files(folder, recursive):
+        if is_metadata_file(path.name):
+            continue
         suffix = path.suffix.lower()
         key = (path.parent, path.stem)
 

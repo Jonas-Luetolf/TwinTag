@@ -7,6 +7,9 @@ paths, older databases contain relative ones, and folders get moved.
 So the root is indexed once and files are matched by filename, with the
 stored path only used to tell apart several files of the same name.
 
+Names are compared in Unicode NFC: macOS volumes may return "ü" as two
+code points (NFD) where the database has one, or the other way round.
+
 Qt-free and read-only, safe to run on a worker thread.
 """
 
@@ -14,17 +17,27 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from twintag.database.models import Photo
-from twintag.image_processing.scanner import is_export_folder
+from twintag.image_processing.scanner import is_export_folder, is_metadata_file
 
 EXPORT_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
 SIDECAR_EXTENSIONS = {".xmp", ".rrdata"}  # darktable, RapidRAW, ...
 # "<original>_edited" or "<original>_edited_<anything>"
 _EDITED_SUFFIX = re.compile(r"_edited(_.*)?$", re.IGNORECASE)
+
+
+def _nfc(text: str) -> str:
+    return unicodedata.normalize("NFC", text)
+
+
+def _parts(path: PurePath) -> Tuple[str, ...]:
+    """Path parts as used for comparisons."""
+    return tuple(map(_nfc, path.parts))
 
 
 @dataclass
@@ -60,7 +73,7 @@ class FolderIndex:
 
     root: Path
     folders: List[Path] = field(default_factory=list)
-    files: Dict[str, List[Path]] = field(default_factory=dict)  # by filename
+    files: Dict[str, List[Path]] = field(default_factory=dict)  # by NFC filename
     # Images in export folders; never taken for originals.
     exports: List[Path] = field(default_factory=list)
     has_export_folder: bool = False
@@ -86,6 +99,8 @@ def index_folder(
         exporting = any(map(is_export_folder, directory.relative_to(root).parts))
         index.has_export_folder |= exporting
         for name in filenames:
+            if is_metadata_file(name):
+                continue
             path = directory / name
             suffix = path.suffix.lower()
             if exporting:
@@ -94,7 +109,7 @@ def index_folder(
                 continue
             if suffix in SIDECAR_EXTENSIONS:
                 index.sidecars.setdefault(directory, []).append(path)
-            index.files.setdefault(name, []).append(path)
+            index.files.setdefault(_nfc(name), []).append(path)
         count += len(filenames)
         if on_progress is not None:
             on_progress(count)
@@ -116,32 +131,35 @@ def _find_file(
     """Returns (file or None, moved, ambiguous) for one stored path."""
     # Databases may come from Windows.
     wanted = PurePosixPath(stored.replace("\\", "/"))
-    candidates = index.files.get(wanted.name, [])
+    candidates = index.files.get(_nfc(wanted.name), [])
     # Exactly where the database says (relative paths start at the root).
     exact = index.root / wanted
     if exact in candidates:
         return exact, False, False
+    for candidate in candidates:
+        if _parts(candidate) == _parts(exact):
+            return candidate, False, False
     original = Path(stored)
     outside = (
         original.is_absolute()
-        and not original.is_relative_to(index.root)
+        and not Path(_nfc(stored)).is_relative_to(_nfc(str(index.root)))
         and original.is_file()
     )
     if candidates:
-        scores = [_common_tail(c.parts, wanted.parts) for c in candidates]
+        scores = [_common_tail(_parts(c), _parts(wanted)) for c in candidates]
         best = candidates[scores.index(max(scores))]
         # Names are unique per photo (date + ID), so several files of one
         # name are copies/backups. The closest one is shown, but repair
         # must not guess; neither while the recorded file still exists.
         ambiguous = outside or len(candidates) > 1
         if wanted.is_absolute():
-            moved = best.parts != wanted.parts
+            moved = _parts(best) != _parts(wanted)
         else:
             # A relative path may start above or below the root
             # (depending on where it was written from).
-            relative = best.relative_to(index.root).parts
+            relative = _parts(best.relative_to(index.root))
             shorter = min(len(relative), len(wanted.parts))
-            moved = _common_tail(relative, wanted.parts) < shorter
+            moved = _common_tail(relative, _parts(wanted)) < shorter
         return best, moved or len(candidates) > 1, ambiguous
 
     # Not below the root - it may still be at its absolute location.
@@ -156,9 +174,14 @@ def find_sidecars(image: Path, index: FolderIndex) -> List[Path]:
     or "IMG.xmp".
     """
     pattern = re.compile(
-        rf"(?:{re.escape(image.name)}(?:\.[^.]+)?|{re.escape(image.stem)})\.[^.]+"
+        rf"(?:{re.escape(_nfc(image.name))}(?:\.[^.]+)?|{re.escape(_nfc(image.stem))})"
+        r"\.[^.]+"
     )
-    return [p for p in index.sidecars.get(image.parent, []) if pattern.fullmatch(p.name)]
+    return [
+        p
+        for p in index.sidecars.get(image.parent, [])
+        if pattern.fullmatch(_nfc(p.name))
+    ]
 
 
 def match_exports(
@@ -168,10 +191,10 @@ def match_exports(
     Assigns exports to photos by filename. Returns ((photo ID, export)
     pairs, exports without a photo).
     """
-    by_name = {p.new_filename.casefold(): p.id for p in photos}
+    by_name = {_nfc(p.new_filename).casefold(): p.id for p in photos}
     matched, unmatched = [], []
     for path in exports:
-        stem = path.stem.casefold()
+        stem = _nfc(path.stem).casefold()
         photo_id = by_name.get(stem, by_name.get(_EDITED_SUFFIX.sub("", stem)))
         if photo_id is None:
             unmatched.append(path)
@@ -230,7 +253,10 @@ def find_repairs(
         for i, attribute in enumerate(("jpg_path", "raw_path")):
             found = getattr(entry, attribute)
             if old[i] and found is not None and attribute not in entry.ambiguous:
-                new[i] = to_stored(str(found))
+                value = to_stored(str(found))
+                # A different Unicode form alone is no reason to rewrite.
+                if _nfc(value) != _nfc(old[i]):
+                    new[i] = value
         if tuple(new) != old:
             repairs[entry.photo.id] = tuple(new)
     return repairs
