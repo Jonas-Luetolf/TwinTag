@@ -13,11 +13,18 @@ Qt-free and read-only, safe to run on a worker thread.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from twintag.database.models import Photo
+from twintag.image_processing.scanner import is_export_folder
+
+EXPORT_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
+SIDECAR_EXTENSIONS = {".xmp", ".rrdata"}  # darktable, RapidRAW, ...
+# "<original>_edited" or "<original>_edited_<anything>"
+_EDITED_SUFFIX = re.compile(r"_edited(_.*)?$", re.IGNORECASE)
 
 
 @dataclass
@@ -32,11 +39,19 @@ class LocatedPhoto:
     moved: bool = False  # found, but not where the database says
     # "jpg_path"/"raw_path" where the file found may be just a copy
     ambiguous: Set[str] = field(default_factory=set)
+    sidecars: List[Path] = field(default_factory=list)  # editing files
+    # As in the database, oldest first
+    exports: List[Path] = field(default_factory=list)
 
     @property
     def path(self) -> Optional[Path]:
         """File used for preview and opening: JPG if found, else RAW."""
         return self.jpg_path or self.raw_path
+
+    @property
+    def shown_path(self) -> Optional[Path]:
+        """What is previewed and opened: the newest export, if any."""
+        return self.exports[-1] if self.exports else self.path
 
 
 @dataclass
@@ -46,6 +61,10 @@ class FolderIndex:
     root: Path
     folders: List[Path] = field(default_factory=list)
     files: Dict[str, List[Path]] = field(default_factory=dict)  # by filename
+    # Images in export folders; never taken for originals.
+    exports: List[Path] = field(default_factory=list)
+    has_export_folder: bool = False
+    sidecars: Dict[Path, List[Path]] = field(default_factory=dict)  # by folder
 
 
 def index_folder(
@@ -61,9 +80,21 @@ def index_folder(
             break
         dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
         directory = Path(dirpath)
-        index.folders.extend(directory / name for name in dirnames)
+        index.folders.extend(
+            directory / name for name in dirnames if not is_export_folder(name)
+        )
+        exporting = any(map(is_export_folder, directory.relative_to(root).parts))
+        index.has_export_folder |= exporting
         for name in filenames:
-            index.files.setdefault(name, []).append(directory / name)
+            path = directory / name
+            suffix = path.suffix.lower()
+            if exporting:
+                if suffix in EXPORT_EXTENSIONS:
+                    index.exports.append(path)
+                continue
+            if suffix in SIDECAR_EXTENSIONS:
+                index.sidecars.setdefault(directory, []).append(path)
+            index.files.setdefault(name, []).append(path)
         count += len(filenames)
         if on_progress is not None:
             on_progress(count)
@@ -119,8 +150,41 @@ def _find_file(
     return None, False, False
 
 
+def find_sidecars(image: Path, index: FolderIndex) -> List[Path]:
+    """
+    Editing files next to `image`: "IMG.CR2.xmp", "IMG.CR2.<id>.rrdata"
+    or "IMG.xmp".
+    """
+    pattern = re.compile(
+        rf"(?:{re.escape(image.name)}(?:\.[^.]+)?|{re.escape(image.stem)})\.[^.]+"
+    )
+    return [p for p in index.sidecars.get(image.parent, []) if pattern.fullmatch(p.name)]
+
+
+def match_exports(
+    exports: List[Path], photos: List[Photo]
+) -> Tuple[List[Tuple[int, Path]], List[Path]]:
+    """
+    Assigns exports to photos by filename. Returns ((photo ID, export)
+    pairs, exports without a photo).
+    """
+    by_name = {p.new_filename.casefold(): p.id for p in photos}
+    matched, unmatched = [], []
+    for path in exports:
+        stem = path.stem.casefold()
+        photo_id = by_name.get(stem, by_name.get(_EDITED_SUFFIX.sub("", stem)))
+        if photo_id is None:
+            unmatched.append(path)
+        else:
+            matched.append((photo_id, path))
+    return matched, unmatched
+
+
 def locate_photo(
-    photo: Photo, tags: Dict[str, str], index: FolderIndex
+    photo: Photo,
+    tags: Dict[str, str],
+    index: FolderIndex,
+    exports: List[str] = (),
 ) -> LocatedPhoto:
     """Looks up the JPG and/or RAW of one database entry."""
     located = LocatedPhoto(photo, tags)
@@ -138,6 +202,15 @@ def locate_photo(
             located.moved = located.moved or moved
             if ambiguous:
                 located.ambiguous.add(attribute)
+    for image in (located.jpg_path, located.raw_path):
+        if image is not None:
+            located.sidecars += [
+                p for p in find_sidecars(image, index) if p not in located.sidecars
+            ]
+    located.exports = sorted(
+        (path for path in (index.root / s for s in exports) if path.is_file()),
+        key=lambda path: (path.stat().st_mtime, path.name),
+    )
     return located
 
 

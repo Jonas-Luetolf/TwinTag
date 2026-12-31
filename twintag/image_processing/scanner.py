@@ -34,6 +34,8 @@ from twintag.models.image_pair import ImagePair
 JPG_EXTENSIONS = {".jpg", ".jpeg"}
 RAW_EXTENSIONS = {".cr2", ".cr3", ".arw"}
 SUPPORTED_EXTENSIONS = JPG_EXTENSIONS | RAW_EXTENSIONS
+# Folder the edited images are exported to (to become a setting).
+EXPORT_FOLDER = "dieguten"
 
 # Matches the target filename format: YYYYMMDD_ID, optionally followed
 # by more "_"-separated tag values. ID can have any number of digits
@@ -90,9 +92,20 @@ class ScanResult:
         return [p for p in self.pairs if p.already_formatted]
 
 
+def is_export_folder(name: str) -> bool:
+    return name.casefold() == EXPORT_FOLDER
+
+
 def _iter_files(folder: Path, recursive: bool):
     if recursive:
-        yield from (p for p in folder.rglob("*") if p.is_file())
+        # Exports are not originals; only the chosen folder itself may
+        # be an export folder.
+        yield from (
+            p
+            for p in folder.rglob("*")
+            if p.is_file()
+            and not any(map(is_export_folder, p.relative_to(folder).parts[:-1]))
+        )
     else:
         yield from (p for p in folder.iterdir() if p.is_file())
 

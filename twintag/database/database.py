@@ -123,6 +123,18 @@ class Database:
             )
             """
         )
+        # Edited versions of a photo, path written like current_*_path.
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS photo_exports (
+                id        INTEGER PRIMARY KEY AUTOINCREMENT,
+                photo_id  INTEGER NOT NULL,
+                path      TEXT NOT NULL UNIQUE,
+
+                FOREIGN KEY (photo_id) REFERENCES photos (id)
+            )
+            """
+        )
         self._conn.commit()
 
     def _migrate_schema(self) -> None:
@@ -431,6 +443,32 @@ class Database:
                 "UPDATE photos SET current_jpg_path = ?, current_raw_path = ? "
                 "WHERE id = ?",
                 [(jpg, raw, photo_id) for photo_id, (jpg, raw) in paths.items()],
+            )
+
+    def get_all_exports(self) -> Dict[int, List[str]]:
+        """Stored export paths: photo ID -> paths."""
+        exports: Dict[int, List[str]] = {}
+        for row in self._conn.execute(
+            "SELECT photo_id, path FROM photo_exports ORDER BY path"
+        ):
+            exports.setdefault(row["photo_id"], []).append(row["path"])
+        return exports
+
+    def update_exports(
+        self, added: List[Tuple[int, str]], removed: List[str]
+    ) -> None:
+        """
+        Adds (photo ID, stored path) records and removes paths, all or
+        nothing.
+        """
+        with self._conn:
+            self._conn.executemany(
+                "DELETE FROM photo_exports WHERE path = ?", [(p,) for p in removed]
+            )
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO photo_exports (photo_id, path) "
+                "VALUES (?, ?)",
+                added,
             )
 
     def backup(self) -> Path:
